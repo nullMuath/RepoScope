@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useRepo } from '../../hooks/useRepo';
 import { useAuth } from '../../hooks/useAuth';
@@ -10,9 +10,10 @@ import { friendly } from '../../services/errors';
 import { allFilePaths, ancestors, flatten, searchPaths } from '../../lib/tree';
 import { ago, bytes, num } from '../../lib/format';
 import { renderMarkdown } from '../../lib/markdown';
+import { formatLines, parseLines } from '../../lib/refs';
 import FileTree from './FileTree';
 import FileViewer from './FileViewer';
-import RepoSummary from './RepoSummary';
+import { RepoBrief, StackLayout, readmeOutline } from './QuickRead';
 import GuidedTour from './GuidedTour';
 import StarGraph from './StarGraph';
 import LanguageBar from './LanguageBar';
@@ -113,11 +114,12 @@ export default function Explorer({ owner, name, demo = false }) {
     setSideOpen(false);
   }, [setParams]);
 
-  const go = useCallback((p) => {
+  const go = useCallback((p, range) => {
     setParams((prev) => {
       const n = new URLSearchParams(prev);
       n.delete('view');
       if (p) n.set('path', p); else n.delete('path');
+      if (p && range && range.start) n.set('lines', formatLines(range)); else n.delete('lines');
       return n;
     });
     setSideOpen(false);
@@ -349,6 +351,8 @@ export default function Explorer({ owner, name, demo = false }) {
               node={selectedNode}
               onNavigate={go}
               repoPaths={repoPaths}
+              tree={tree}
+              highlight={parseLines(params.get('lines'))}
               demo={demo}
               askOpen={askOpen}
               setAskOpen={setAskOpen}
@@ -443,8 +447,32 @@ function DirView({ tree, node, name, onNavigate, loading }) {
  * - Bento row: AI Summary Card + Key Files & Folders Snapshot
  * - Rendered README.md with Rendered / Raw toggle
  */
+// "4 days ago" -> "4d ago", so the stat tile never truncates
+const agoShort = (d) => ago(d).replace(/(\d+) (second|minute|hour|day|week|month|year)s? ago/, (_, n, u) => `${n}${u === 'month' ? 'mo' : u[0]} ago`);
+
 function Overview({ owner, name, repo, branch, tree, repoPaths, languages, readme, demo, onNavigate, onOpenGraph, onStartTour, tourLoading }) {
   const [rawMode, setRawMode] = useState(false);
+  const [wide, setWide] = useState(false); // README expanded to fill the page
+  const readmeBody = useRef(null);
+  const outline = useMemo(() => readmeOutline(readme), [readme]);
+
+  useEffect(() => {
+    if (!wide) return undefined;
+    const esc = (e) => { if (e.key === 'Escape') setWide(false); };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [wide]);
+
+  // scroll the README (inside its own box) to the heading with this text
+  const jumpTo = (title) => {
+    const go = () => {
+      const box = readmeBody.current;
+      if (!box) return;
+      const h = [...box.querySelectorAll('h1,h2,h3,h4')].find((el) => el.textContent.replace(/[*_`]/g, '').trim() === title);
+      if (h) box.scrollTo({ top: h.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 8, behavior: 'smooth' });
+    };
+    if (rawMode) { setRawMode(false); setTimeout(go, 60); } else go();
+  };
 
   const readmeHtml = useMemo(() => {
     if (!readme || rawMode) return '';
@@ -478,65 +506,43 @@ function Overview({ owner, name, repo, branch, tree, repoPaths, languages, readm
   }, [tree]);
 
   return (
-    <div className="overview">
-      {/* Welcoming Hero Banner */}
+    <div className={`overview fit ${wide ? 'readme-open' : ''}`}>
       <header className="ov-hero grain">
-        <div className="ov-hero-top">
-          {repo.owner?.avatar_url && (
-            <img className="ov-avatar" src={repo.owner.avatar_url} alt={owner} />
-          )}
-          <div className="ov-hero-id">
-            <span className="mono muted">{owner} / {branch.name}</span>
-            <h1 className="ov-title">{repo.name}</h1>
+        <div className="ov-glow" aria-hidden="true" />
+        <div className="ov-hero-row">
+          <div className="ov-ident">
+            {repo.owner?.avatar_url && (
+              <img className="ov-avatar" src={repo.owner.avatar_url} alt={owner} />
+            )}
+            <div className="ov-hero-id">
+              <span className="mono muted ov-crumb">
+                {owner} / {branch.name}
+                {repo.license?.spdx_id && repo.license.spdx_id !== 'NOASSERTION' && <em>{repo.license.spdx_id}</em>}
+              </span>
+              <h1 className="ov-title" title={repo.name}>{repo.name}</h1>
+              {repo.description && <p className="ov-tag">{repo.description}</p>}
+            </div>
           </div>
-          {repo.license?.spdx_id && repo.license.spdx_id !== 'NOASSERTION' && (
-            <span className="stamp">{repo.license.spdx_id}</span>
-          )}
+          <div className="ov-hero-acts">
+            <button className="btn main" onClick={onOpenGraph}>✦ Explore Star Graph →</button>
+            <a className="btn" href={githubUrl(owner, name, branch.name)} target="_blank" rel="noreferrer">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" /></svg> GitHub <span aria-hidden="true">↗</span>
+            </a>
+          </div>
         </div>
-
-        {repo.description && <p className="lead ov-desc">{repo.description}</p>}
-
-        <div className="ov-meta-row mono">
-          <span className="ov-pill">★ {num(repo.stargazers_count)} stars</span>
-          <span className="ov-pill">⑂ {num(repo.forks_count)} forks</span>
-          <span className="ov-pill">◈ {num(tree.fileCount)} files</span>
-          <span className="ov-pill">⏱ Updated {ago(branch.date)}</span>
+        <div className="ov-vitals">
+          <div className="ov-stats">
+            <div><b>{num(repo.stargazers_count)}</b><span className="mono">stars</span></div>
+            <div><b>{num(repo.forks_count)}</b><span className="mono">forks</span></div>
+            <div><b>{num(tree.fileCount)}</b><span className="mono">files</span></div>
+            <div><b>{agoShort(branch.date)}</b><span className="mono">updated</span></div>
+          </div>
+          <LanguageBar languages={languages} />
         </div>
-
-        <div className="ov-hero-acts">
-          <button className="btn main" onClick={onOpenGraph}>✦ Explore Star Graph</button>
-          <button className="btn ai-btn" onClick={onStartTour} disabled={tourLoading}>
-            {tourLoading ? 'Building tour…' : '▸ Guided Tour'}
-          </button>
-          <a className="btn" href={githubUrl(owner, name, branch.name)} target="_blank" rel="noreferrer">GitHub ↗</a>
-        </div>
-
-        <LanguageBar languages={languages} />
       </header>
 
-      {/* Visual Media Gallery pulled directly from the repo */}
-      {repoImages.length > 0 && (
-        <section className="ov-gallery" aria-label="Visuals from this repository">
-          <div className="ov-sec-head">
-            <span className="mono ai-kicker">Visuals from the repo</span>
-            <span className="mono muted">{repoImages.length} {repoImages.length === 1 ? 'asset' : 'assets'} · click to inspect</span>
-          </div>
-          <div className="ov-gallery-grid">
-            {repoImages.map((img) => (
-              <button key={img.path} className="ov-shot" onClick={() => onNavigate(img.path)} title={img.path}>
-                <div className="ov-shot-frame">
-                  <img src={img.url} alt={img.name} loading="lazy" />
-                </div>
-                <span className="mono ov-shot-cap">{img.path}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Bento Grid: AI Summary + Quick Architecture Snapshot */}
-      <div className="ov-bento">
-        <RepoSummary
+      <div className="ov-col ov-left">
+        <RepoBrief
           owner={owner}
           name={name}
           repo={repo}
@@ -549,40 +555,43 @@ function Overview({ owner, name, repo, branch, tree, repoPaths, languages, readm
           onStartTour={onStartTour}
           tourLoading={tourLoading}
         />
-
-        <aside className="ov-snap" aria-label="Repository quick map">
-          <span className="mono ai-kicker">Quick map</span>
-          <h3>Jump straight in</h3>
-          {keyFiles.length > 0 && (
-            <div className="ov-snap-group">
-              <span className="mono muted">Key entry files</span>
-              <div className="ov-snap-chips">
-                {keyFiles.map((f) => (
-                  <button key={f} className="file-chip mono" onClick={() => onNavigate(f)}>
-                    {f} →
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {topFolders.length > 0 && (
-            <div className="ov-snap-group">
-              <span className="mono muted">Top folders</span>
-              <div className="ov-snap-chips">
-                {topFolders.map((d) => (
-                  <button key={d.path} className="chip mono" onClick={() => onNavigate(d.path)}>
-                    ▸ {d.name}/
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          <p className="hand ov-snap-note">or hit Graph to see every import</p>
-        </aside>
       </div>
 
-      {/* Rendered README */}
-      <section className="readme" aria-label="README">
+      <div className="ov-col ov-mid">
+        <StackLayout tree={tree} languages={languages} topFolders={topFolders} onNavigate={onNavigate} />
+
+        {outline.length > 0 && (
+          <section className="ov-card ov-toc-card" aria-label="README sections">
+            <div className="ov-sec-head"><span className="mono ai-kicker">What the README covers</span><span className="mono muted">{outline.length} sections</span></div>
+            <ol className="ov-toc">
+              {outline.map((o, i) => (
+                <li key={o.title} className={`lvl${o.level}`}>
+                  <button onClick={() => jumpTo(o.title)} title={`Jump to “${o.title}”`}><i className="mono">{String(i + 1).padStart(2, '0')}</i><span>{o.title}</span></button>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        {repoImages.length > 0 && (
+          <section className="ov-card ov-shots-card" aria-label="Screenshots">
+            <div className="ov-sec-head">
+              <span className="mono ai-kicker">Screenshots</span>
+              <span className="mono muted">{repoImages.length} in the repo</span>
+            </div>
+            <div className="ov-strip">
+              {repoImages.slice(0, 3).map((img) => (
+                <button key={img.path} className="ov-thumb" onClick={() => onNavigate(img.path)} title={img.path}>
+                  <img src={img.url} alt={img.name} loading="lazy" />
+                  <span className="mono">{img.name}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+
+      <section className="readme ov-col" aria-label="README">
         <div className="viewer-bar">
           <span className="mono">README.md</span>
           <div className="viewer-acts">
@@ -592,13 +601,15 @@ function Overview({ owner, name, repo, branch, tree, repoPaths, languages, readm
                 <button className={rawMode ? 'act' : ''} onClick={() => setRawMode(true)}>Raw</button>
               </div>
             )}
-            <a className="btn sm" href={githubUrl(owner, name, branch.name)} target="_blank" rel="noreferrer">GitHub ↗</a>
+            <button className="btn sm" onClick={() => setWide((w) => !w)} aria-pressed={wide} title={wide ? 'Back to overview (Esc)' : 'Expand README'}>
+              {wide ? '⤡ Collapse' : '⤢ Expand'}
+            </button>
           </div>
         </div>
         {readme === undefined && <div className="viewer-pad"><Spinner label="Loading README…" /></div>}
         {readme === null && <p className="viewer-pad muted">This repo has no README.</p>}
         {readme && !rawMode && (
-          <article className="md-body" dangerouslySetInnerHTML={{ __html: readmeHtml }} />
+          <article className="md-body" ref={readmeBody} dangerouslySetInnerHTML={{ __html: readmeHtml }} />
         )}
         {readme && rawMode && (
           <pre className="readme-text">{readme.length > 60000 ? `${readme.slice(0, 60000)}\n\n…` : readme}</pre>
