@@ -172,6 +172,12 @@ export async function getFileText(owner, name, commitSha, path, { size, isPrivat
   }, signal);
 }
 
+/** Signed-in user's own recently updated GitHub repos (requires GitHub OAuth token). */
+export const listUserRepos = (opts) => {
+  if (!token) return Promise.resolve([]);
+  return cached('user:repos', () => api('/user/repos?sort=updated&per_page=8&affiliation=owner,collaborator'), opts?.signal);
+};
+
 /** Direct raw.githubusercontent.com URL for public files (used for image previews & README assets). */
 export const rawUrl = (owner, name, ref, path) =>
   `${RAW}/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(ref)}/${enc(path)}`;

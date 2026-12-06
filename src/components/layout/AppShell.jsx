@@ -18,13 +18,19 @@ export default function AppShell() {
         <nav>
           {user ? (
             <>
-              <NavLink to="/dashboard">Scan</NavLink>
+              <NavLink to="/dashboard">Workspace</NavLink>
+              <NavLink to="/explore">Explore</NavLink>
+              <NavLink to="/compare">Compare</NavLink>
               <NavLink to="/library">Library</NavLink>
             </>
           ) : (
-            <NavLink to="/">Home</NavLink>
+            <>
+              <NavLink to="/">Home</NavLink>
+              <NavLink to="/explore">Explore</NavLink>
+              <NavLink to="/compare">Compare</NavLink>
+              <NavLink to="/demo">Demo</NavLink>
+            </>
           )}
-          <NavLink to="/demo">Demo</NavLink>
         </nav>
         <div className="acts"><UserMenu /></div>
       </header>

@@ -4,12 +4,15 @@ import ProtectedRoute from './components/auth/ProtectedRoute';
 import AppShell from './components/layout/AppShell';
 import { FullPageSpinner } from './components/ui/Spinner';
 import ScrollToTop from './components/layout/ScrollToTop';
+import { useAuth } from './hooks/useAuth';
 
 // Every page is its own chunk, so the landing page doesn't ship the explorer.
 const Landing = lazy(() => import('./pages/Landing'));
 const Login = lazy(() => import('./pages/Login'));
 const AuthCallback = lazy(() => import('./pages/AuthCallback'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Explore = lazy(() => import('./pages/Explore'));
+const Compare = lazy(() => import('./pages/Compare'));
 const Library = lazy(() => import('./pages/Library'));
 const Profile = lazy(() => import('./pages/Profile'));
 const RepoExplorer = lazy(() => import('./pages/RepoExplorer'));
@@ -18,17 +21,28 @@ const Privacy = lazy(() => import('./pages/Privacy'));
 const Terms = lazy(() => import('./pages/Terms'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
+/** Signed-in users skip the marketing landing page and go straight to their workspace. */
+function HomeRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <FullPageSpinner />;
+  if (user) return <Navigate to="/dashboard" replace />;
+  return <Landing />;
+}
+
 export default function App() {
   return (
     <Suspense fallback={<FullPageSpinner />}>
       <ScrollToTop />
       <Routes>
         {/* public */}
-        <Route path="/" element={<Landing />} />
+        <Route path="/" element={<HomeRoute />} />
+        <Route path="/welcome" element={<Landing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/auth/callback" element={<AuthCallback />} />
 
         <Route element={<AppShell />}>
+          <Route path="/explore" element={<Explore />} />
+          <Route path="/compare" element={<Compare />} />
           <Route path="/demo" element={<Demo />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/terms" element={<Terms />} />
