@@ -3,7 +3,11 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { askAboutFile, demoAskAboutFile } from '../../services/ai';
 import { friendly } from '../../services/errors';
+import { parseRef } from '../../lib/refs';
+import { findAnswer, findInRepo, isFindQuestion } from '../../lib/repoSearch';
 import { Spinner } from '../ui/Spinner';
+
+const QUOTE_PROMPTS = ['Explain this', 'Why is it written this way?', 'Any bugs here?'];
 
 const QUICK_PROMPTS = [
   "What is this file's job?",
@@ -22,10 +26,11 @@ function RichAnswer({ text, onNavigate }) {
     const tokens = str.split(/(\[\[[^\]]+\]\]|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
     return tokens.map((tok, i) => {
       if (tok.startsWith('[[') && tok.endsWith(']]')) {
-        const p = tok.slice(2, -2).trim();
+        const raw = tok.slice(2, -2).trim();
+        const { path: p, range } = parseRef(raw);
         return (
-          <button key={i} className="inline-file mono" onClick={() => onNavigate?.(p)} title={`Open ${p}`}>
-            {p}
+          <button key={i} className="inline-file mono" onClick={() => onNavigate?.(p, range)} title={range ? `Open ${p} at the matching lines` : `Open ${p}`}>
+            {raw}
           </button>
         );
       }
@@ -62,7 +67,7 @@ function RichAnswer({ text, onNavigate }) {
  * Slide-over AI panel scoped to the currently open file.
  * Click a quick prompt or type any question about what the file does.
  */
-export default function FileAskDrawer({ open, onClose, owner, name, commitSha, path, content, repoPaths, demo, onNavigate }) {
+export default function FileAskDrawer({ open, onClose, owner, name, commitSha, path, content, repoPaths, repo, branch, tree, quote, onClearQuote, demo, onNavigate }) {
   const { user } = useAuth();
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
@@ -90,13 +95,20 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
     const q = questionText.trim();
     if (!q || busy || !canUse) return;
     setErr(null);
-    const nextHistory = [...messages, { role: 'user', text: q }];
+    const sel = quote;
+    const nextHistory = [...messages, { role: 'user', text: sel ? `${q}  (lines ${sel.start}-${sel.end})` : q }];
     setMessages(nextHistory);
     setInput('');
     setBusy(true);
     try {
+      // "where can I find…" questions search the whole repo (no AI call) and answer with jump links
+      if (!sel && tree && repo && branch && isFindQuestion(q)) {
+        const found = await findInRepo({ question: q, owner, name, repo, branch, tree });
+        setMessages((m) => [...m, { role: 'assistant', text: findAnswer(q, found) }]);
+        return;
+      }
       const res = demo
-        ? await demoAskAboutFile({ path, content, question: q, repoPaths })
+        ? await demoAskAboutFile({ path, content, question: q, repoPaths, selection: sel })
         : await askAboutFile({
             owner,
             name,
@@ -106,6 +118,7 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
             question: q,
             repoPaths,
             history: messages,
+            selection: sel,
           });
       setMessages((m) => [...m, { role: 'assistant', text: res.answer }]);
     } catch (e) {
@@ -128,7 +141,17 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
       </div>
 
       <div className="ask-body" ref={listRef}>
-        {messages.length === 0 && (
+        {messages.length === 0 && quote && canUse && (
+          <div className="ask-empty">
+            <p className="muted">Ask about the lines you selected.</p>
+            <div className="ask-chips">
+              {QUOTE_PROMPTS.map((q) => (
+                <button key={q} className="chip ask-chip" onClick={() => send(q)} disabled={busy}>{q}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {messages.length === 0 && !quote && (
           <div className="ask-empty">
             <p className="muted">Ask anything about <code>{fileName}</code> — what its job is, how it connects to other files, or what a tricky block does.</p>
             {canUse ? (
@@ -165,16 +188,24 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
         {err && <p className="flag r">{friendly(err)}</p>}
       </div>
 
+      {quote && (
+        <div className="ask-quote mono">
+          <span>lines {quote.start === quote.end ? quote.start : `${quote.start}-${quote.end}`}</span>
+          <code>{quote.text.split('\n')[0].trim().slice(0, 60)}</code>
+          <button type="button" onClick={onClearQuote} aria-label="Remove selection">✕</button>
+        </div>
+      )}
+
       {canUse && (
         <form className="ask-form" onSubmit={(e) => { e.preventDefault(); send(input); }}>
           <input
             type="text"
             className="field mono"
-            placeholder={`Ask about ${fileName}…`}
+            placeholder={quote ? 'Ask about the selection…' : `Ask, or "where can I find…"`}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={busy}
-            maxLength={500}
+            maxLength={400}
           />
           <button className="btn main sm" type="submit" disabled={busy || !input.trim()}>
             Send
