@@ -1,8 +1,8 @@
 /**
- * Pinned Guided Tour bar inside the Explorer.
- * Steps the user through 5-7 key files in reading order with plain-English explanations.
+ * Compact Guided Tour bar shown when the user steps into Code view during an active tour.
+ * Includes a "✦ Back to Graph" button to return to the floating star-map tour at any time.
  */
-export default function GuidedTour({ tour, index, onJump, onClose, onAskFile }) {
+export default function GuidedTour({ tour, index, onJump, onClose, onAskFile, onBackToGraph }) {
   if (!tour || !tour.stops?.length) return null;
   const total = tour.stops.length;
   const stop = tour.stops[index] || tour.stops[0];
@@ -19,9 +19,14 @@ export default function GuidedTour({ tour, index, onJump, onClose, onAskFile }) 
           <code className="tour-path">{stop.path}</code>
         </div>
         <div className="tour-controls">
+          {onBackToGraph && (
+            <button className="btn sm" onClick={onBackToGraph}>
+              ✦ Back to Graph
+            </button>
+          )}
           {onAskFile && (
-            <button className="btn sm" onClick={onAskFile} title="Ask AI about this stop">
-              ✦ Ask about this file
+            <button className="btn sm ai-btn" onClick={onAskFile} title="Ask AI about this stop">
+              ✦ Ask AI
             </button>
           )}
           <button className="btn sm" onClick={() => onJump(index - 1)} disabled={!hasPrev} aria-label="Previous stop">

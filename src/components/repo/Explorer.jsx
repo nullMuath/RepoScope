@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useRepo } from '../../hooks/useRepo';
 import { useAuth } from '../../hooks/useAuth';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
-import { getFileText, getReadme, githubUrl, listBranches } from '../../services/github';
+import { getFileText, getReadme, githubUrl, listBranches, rawUrl } from '../../services/github';
 import { saveRepo } from '../../services/db';
 import { buildSummaryContext, demoGenerateTour, generateTour } from '../../services/ai';
 import { friendly } from '../../services/errors';
@@ -14,20 +14,28 @@ import FileTree from './FileTree';
 import FileViewer from './FileViewer';
 import RepoSummary from './RepoSummary';
 import GuidedTour from './GuidedTour';
+import StarGraph from './StarGraph';
 import LanguageBar from './LanguageBar';
 import { FullPageSpinner, Spinner } from '../ui/Spinner';
 import EmptyState from '../ui/EmptyState';
 
 const MANIFESTS = ['package.json', 'requirements.txt', 'pyproject.toml', 'Cargo.toml', 'go.mod'];
+const GALLERY_IMG_RE = /\.(png|jpe?g|webp|gif|svg)$/i;
+const SKIP_IMG_RE = /(favicon|apple-touch|manifest|node_modules|badge|shield)/i;
+const KEY_FILE_NAMES = ['package.json', 'README.md', 'src/index.ts', 'src/index.js', 'src/vanilla.ts', 'src/react.ts', 'src/App.jsx', 'src/main.jsx', 'index.html'];
 
 /**
- * The whole-repo page: file tree on the left, file / folder / overview on the right.
- * URL holds the state (?ref=branch&path=file) so every view can be linked and the back button works.
+ * The whole-repo explorer:
+ * Top bar has centered [ Overview | Graph | Code ] pill tabs.
+ * URL holds ?ref=branch, ?view=graph, and ?path=file so every view is linkable.
  */
 export default function Explorer({ owner, name, demo = false }) {
   const [params, setParams] = useSearchParams();
   const ref = params.get('ref') || undefined;
   const path = params.get('path') || '';
+  const viewParam = params.get('view') || '';
+  const activeTab = viewParam === 'graph' ? 'graph' : path ? 'code' : 'overview';
+
   const data = useRepo(owner, name, ref);
   const { repo, branch, tree, languages, status, error, lazy, loadDir, reveal, loadingDirs } = data;
   const { user } = useAuth();
@@ -36,9 +44,9 @@ export default function Explorer({ owner, name, demo = false }) {
   const [expanded, setExpanded] = useState(() => new Set());
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
-  const [saved, setSaved] = useState(null); // null | 'saved' | 'error'
-  const [sideOpen, setSideOpen] = useState(false); // mobile drawer
-  const [sideCollapsed, setSideCollapsed] = useState(false); // desktop collapse
+  const [saved, setSaved] = useState(null);
+  const [sideOpen, setSideOpen] = useState(false);
+  const [sideCollapsed, setSideCollapsed] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
 
   // Guided tour state
@@ -47,7 +55,7 @@ export default function Explorer({ owner, name, demo = false }) {
   const [tourLoading, setTourLoading] = useState(false);
   const [tourError, setTourError] = useState(null);
 
-  // README fetched once at explorer level so both Overview and Tour can use it
+  // README fetched once so Overview & Tour share it
   const [readme, setReadme] = useState(undefined);
   useEffect(() => {
     if (!branch?.commitSha) return;
@@ -57,7 +65,7 @@ export default function Explorer({ owner, name, demo = false }) {
     return () => ac.abort();
   }, [owner, name, branch?.commitSha]);
 
-  // reset per repo / branch
+  // Reset per repo / branch
   useEffect(() => {
     setExpanded(new Set());
     setQuery('');
@@ -68,7 +76,7 @@ export default function Explorer({ owner, name, demo = false }) {
     setAskOpen(false);
   }, [owner, name, ref]);
 
-  // deep link: open the folders above the selected path
+  // Deep link: open folders above selected path
   useEffect(() => {
     if (!tree || !path) return;
     if (lazy) reveal(path);
@@ -82,20 +90,43 @@ export default function Explorer({ owner, name, demo = false }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tree, path]);
 
-  // auto-save to the user's library (not for the public demo)
+  // Auto-save to library
   useEffect(() => {
     if (demo || !user || !repo) return;
     saveRepo(user.id, repo).then(() => setSaved('saved')).catch(() => setSaved('error'));
   }, [demo, user, repo]);
 
+  const setTab = useCallback((tab, targetPath) => {
+    setParams((prev) => {
+      const n = new URLSearchParams(prev);
+      if (tab === 'graph') {
+        n.set('view', 'graph');
+      } else if (tab === 'overview') {
+        n.delete('view');
+        n.delete('path');
+      } else {
+        n.delete('view');
+        if (targetPath) n.set('path', targetPath);
+      }
+      return n;
+    });
+    setSideOpen(false);
+  }, [setParams]);
+
   const go = useCallback((p) => {
     setParams((prev) => {
       const n = new URLSearchParams(prev);
+      n.delete('view');
       if (p) n.set('path', p); else n.delete('path');
       return n;
     });
     setSideOpen(false);
   }, [setParams]);
+
+  const openFileWithAsk = useCallback((p) => {
+    go(p);
+    setAskOpen(true);
+  }, [go]);
 
   const toggle = useCallback((node) => {
     const opening = !expanded.has(node.path);
@@ -114,15 +145,17 @@ export default function Explorer({ owner, name, demo = false }) {
     return deferredQuery.trim() ? searchPaths(tree, deferredQuery) : flatten(tree, expanded);
   }, [tree, expanded, deferredQuery]);
 
+  // Launch Guided Tour directly ON TOP OF THE GRAPH VIEW
   async function startTour() {
     if (!tree || !repo || !branch) return;
     if (tour?.stops?.length) {
       setTourIndex(0);
-      go(tour.stops[0].path);
+      setTab('graph');
       return;
     }
     setTourLoading(true);
     setTourError(null);
+    setTab('graph');
     try {
       let result;
       if (demo) {
@@ -139,7 +172,6 @@ export default function Explorer({ owner, name, demo = false }) {
       }
       setTour(result);
       setTourIndex(0);
-      if (result.stops?.[0]?.path) go(result.stops[0].path);
     } catch (e) {
       setTourError(e);
     } finally {
@@ -151,7 +183,16 @@ export default function Explorer({ owner, name, demo = false }) {
     if (!tour?.stops?.length) return;
     const clamped = Math.max(0, Math.min(tour.stops.length - 1, nextIdx));
     setTourIndex(clamped);
-    go(tour.stops[clamped].path);
+    // If currently in Code view, also navigate to that stop's file
+    if (activeTab === 'code') go(tour.stops[clamped].path);
+  }
+
+  // Pick a default file when clicking the "Code" tab with no file selected yet
+  function openCodeTab() {
+    if (path) { setTab('code', path); return; }
+    const firstKey = KEY_FILE_NAMES.find((k) => tree?.nodes.get(k)?.type === 'file') || repoPaths[0];
+    if (firstKey) setTab('code', firstKey);
+    else setTab('overview');
   }
 
   if (status === 'loading' && !repo) return <FullPageSpinner label={`Scanning ${owner}/${name}…`} />;
@@ -176,6 +217,7 @@ export default function Explorer({ owner, name, demo = false }) {
 
   return (
     <div className="explorer">
+      {/* Top Bar: Left (repo + branch) · Center (Overview | Graph | Code) · Right (stats) */}
       <div className="ex-top">
         <div className="ex-id">
           <button
@@ -194,22 +236,40 @@ export default function Explorer({ owner, name, demo = false }) {
           <BranchPicker owner={owner} name={name} current={branch.name} onPick={(b) => setParams(b === repo.default_branch ? {} : { ref: b })} />
         </div>
 
-        <dl className="ex-stats mono">
-          <div><dt>Files</dt><dd>{lazy ? `${num(tree.nodes.size)}+` : num(tree.fileCount)}</dd></div>
-          <div><dt>Stars</dt><dd>{num(repo.stargazers_count)}</dd></div>
-          <div><dt>Last commit</dt><dd>{ago(branch.date)}</dd></div>
-        </dl>
+        {/* Centered 3-Tab Pill Switcher */}
+        <nav className="ex-tabs" role="tablist" aria-label="Explorer views">
+          <button
+            role="tab"
+            aria-selected={activeTab === 'overview'}
+            className={activeTab === 'overview' ? 'act' : ''}
+            onClick={() => setTab('overview')}
+          >
+            Overview
+          </button>
+          <button
+            role="tab"
+            aria-selected={activeTab === 'graph'}
+            className={activeTab === 'graph' ? 'act' : ''}
+            onClick={() => setTab('graph')}
+          >
+            Graph
+          </button>
+          <button
+            role="tab"
+            aria-selected={activeTab === 'code'}
+            className={activeTab === 'code' ? 'act' : ''}
+            onClick={openCodeTab}
+          >
+            Code
+          </button>
+        </nav>
 
-        <div className="ex-acts">
-          {canUseAI && (
-            <button
-              className={`btn sm ${tour ? 'main' : 'ai-btn'}`}
-              onClick={startTour}
-              disabled={tourLoading}
-            >
-              {tourLoading ? 'Building tour…' : tour ? '▸ Guided tour' : '▸ Tour'}
-            </button>
-          )}
+        <div className="ex-right">
+          <dl className="ex-stats mono">
+            <div><dt>Files</dt><dd>{lazy ? `${num(tree.nodes.size)}+` : num(tree.fileCount)}</dd></div>
+            <div><dt>Stars</dt><dd>{num(repo.stargazers_count)}</dd></div>
+            <div><dt>Last commit</dt><dd>{ago(branch.date)}</dd></div>
+          </dl>
           {saved === 'saved' && <span className="mono muted ex-saved">In library ✓</span>}
           <button className="btn sm ex-files-btn" onClick={() => setSideOpen((o) => !o)} aria-expanded={sideOpen}>Files</button>
         </div>
@@ -222,26 +282,20 @@ export default function Explorer({ owner, name, demo = false }) {
         </div>
       )}
 
-      {tour && (
+      {/* Compact Tour bar only when user steps into Code view during an active tour */}
+      {tour && activeTab === 'code' && (
         <GuidedTour
           tour={tour}
           index={tourIndex}
           onJump={jumpTour}
           onClose={() => setTour(null)}
+          onBackToGraph={() => setTab('graph')}
           onAskFile={selectedNode?.type === 'file' ? () => setAskOpen(true) : undefined}
         />
       )}
 
       <div className={`ex-body ${sideCollapsed ? 'collapsed' : ''}`}>
         <aside className={`ex-side ${sideOpen ? 'open' : ''}`} aria-label="Repository files">
-          <div className="ex-side-head">
-            <button
-              className={`ov-nav-btn mono ${!path ? 'sel' : ''}`}
-              onClick={() => go(null)}
-            >
-              <span>◈ Overview & AI</span>
-            </button>
-          </div>
           <div className="ex-search">
             <input
               type="search"
@@ -257,15 +311,36 @@ export default function Explorer({ owner, name, demo = false }) {
           <FileTree
             rows={rows}
             expanded={expanded}
-            selected={path}
+            selected={activeTab === 'code' ? path : ''}
             loadingDirs={loadingDirs}
             onToggle={toggle}
             onSelect={(n) => go(n.path)}
           />
         </aside>
 
-        <div className="ex-main">
-          {selectedNode?.type === 'file' && (
+        <div className={`ex-main ${activeTab === 'graph' ? 'ex-main-graph' : ''}`}>
+          {activeTab === 'graph' && (
+            <StarGraph
+              owner={owner}
+              name={name}
+              repo={repo}
+              branch={branch}
+              tree={tree}
+              repoPaths={repoPaths}
+              demo={demo}
+              tour={tour}
+              tourIndex={tourIndex}
+              onTourJump={jumpTour}
+              onTourClose={() => setTour(null)}
+              onOpenFile={go}
+              onAskFile={openFileWithAsk}
+              onStartTour={startTour}
+              tourLoading={tourLoading}
+              canUseAI={canUseAI}
+            />
+          )}
+
+          {activeTab === 'code' && selectedNode?.type === 'file' && (
             <FileViewer
               owner={owner}
               name={name}
@@ -279,23 +354,28 @@ export default function Explorer({ owner, name, demo = false }) {
               setAskOpen={setAskOpen}
             />
           )}
-          {selectedNode?.type === 'dir' && (
+
+          {activeTab === 'code' && selectedNode?.type === 'dir' && (
             <DirView tree={tree} node={selectedNode} name={name} onNavigate={go} loading={loadingDirs.has(selectedNode.path)} />
           )}
-          {path && !selectedNode && !lazy && (
-            <EmptyState title="That path isn't in this branch" action={<button className="btn" onClick={() => go(null)}>Back to overview</button>} />
+
+          {activeTab === 'code' && path && !selectedNode && !lazy && (
+            <EmptyState title="That path isn't in this branch" action={<button className="btn" onClick={() => setTab('overview')}>Back to overview</button>} />
           )}
-          {!path && (
+
+          {activeTab === 'overview' && (
             <Overview
               owner={owner}
               name={name}
               repo={repo}
               branch={branch}
               tree={tree}
+              repoPaths={repoPaths}
               languages={languages}
               readme={readme}
               demo={demo}
               onNavigate={go}
+              onOpenGraph={() => setTab('graph')}
               onStartTour={startTour}
               tourLoading={tourLoading}
             />
@@ -356,36 +436,152 @@ function DirView({ tree, node, name, onNavigate, loading }) {
   );
 }
 
-function Overview({ owner, name, repo, branch, tree, languages, readme, demo, onNavigate, onStartTour, tourLoading }) {
+/**
+ * Welcoming, visual Overview page:
+ * - Hero banner with owner avatar, stats, quick actions (Graph / Tour / GitHub), and language bar
+ * - Visual gallery pulling real images/artwork directly from the repository
+ * - Bento row: AI Summary Card + Key Files & Folders Snapshot
+ * - Rendered README.md with Rendered / Raw toggle
+ */
+function Overview({ owner, name, repo, branch, tree, repoPaths, languages, readme, demo, onNavigate, onOpenGraph, onStartTour, tourLoading }) {
   const [rawMode, setRawMode] = useState(false);
+
   const readmeHtml = useMemo(() => {
     if (!readme || rawMode) return '';
     const trimmed = readme.length > 80000 ? `${readme.slice(0, 80000)}\n\n…` : readme;
     return renderMarkdown(trimmed, { owner, name, ref: branch.commitSha });
   }, [readme, rawMode, owner, name, branch.commitSha]);
 
+  // Pull real images/photos/logos from the repo for the visual media strip
+  const repoImages = useMemo(() => {
+    if (repo.private) return [];
+    const imgs = repoPaths
+      .filter((p) => GALLERY_IMG_RE.test(p) && !SKIP_IMG_RE.test(p))
+      .sort((a, b) => {
+        // Prefer raster screenshots/banners over SVGs, and shallow paths first
+        const score = (p) => (p.endsWith('.svg') ? 2 : 0) + (p.includes('screenshot') || p.includes('banner') || p.includes('bear') || p.includes('logo') ? -1 : 0);
+        return score(a) - score(b) || a.split('/').length - b.split('/').length;
+      })
+      .slice(0, 6);
+    return imgs.map((p) => ({
+      path: p,
+      name: p.split('/').pop(),
+      url: rawUrl(owner, name, branch.commitSha, p),
+    }));
+  }, [repoPaths, repo.private, owner, name, branch.commitSha]);
+
+  // Auto-detected key entry files & top-level folders
+  const keyFiles = useMemo(() => KEY_FILE_NAMES.filter((k) => tree.nodes.get(k)?.type === 'file').slice(0, 5), [tree]);
+  const topFolders = useMemo(() => {
+    const kids = tree.children.get('') || [];
+    return kids.filter((k) => k.type === 'dir' && !k.name.startsWith('.')).slice(0, 6);
+  }, [tree]);
+
   return (
     <div className="overview">
-      <header className="ov-head">
-        <h1 className="ov-title">{repo.name}</h1>
-        {repo.description && <p className="lead">{repo.description}</p>}
+      {/* Welcoming Hero Banner */}
+      <header className="ov-hero grain">
+        <div className="ov-hero-top">
+          {repo.owner?.avatar_url && (
+            <img className="ov-avatar" src={repo.owner.avatar_url} alt={owner} />
+          )}
+          <div className="ov-hero-id">
+            <span className="mono muted">{owner} / {branch.name}</span>
+            <h1 className="ov-title">{repo.name}</h1>
+          </div>
+          {repo.license?.spdx_id && repo.license.spdx_id !== 'NOASSERTION' && (
+            <span className="stamp">{repo.license.spdx_id}</span>
+          )}
+        </div>
+
+        {repo.description && <p className="lead ov-desc">{repo.description}</p>}
+
+        <div className="ov-meta-row mono">
+          <span className="ov-pill">★ {num(repo.stargazers_count)} stars</span>
+          <span className="ov-pill">⑂ {num(repo.forks_count)} forks</span>
+          <span className="ov-pill">◈ {num(tree.fileCount)} files</span>
+          <span className="ov-pill">⏱ Updated {ago(branch.date)}</span>
+        </div>
+
+        <div className="ov-hero-acts">
+          <button className="btn main" onClick={onOpenGraph}>✦ Explore Star Graph</button>
+          <button className="btn ai-btn" onClick={onStartTour} disabled={tourLoading}>
+            {tourLoading ? 'Building tour…' : '▸ Guided Tour'}
+          </button>
+          <a className="btn" href={githubUrl(owner, name, branch.name)} target="_blank" rel="noreferrer">GitHub ↗</a>
+        </div>
+
         <LanguageBar languages={languages} />
       </header>
 
-      <RepoSummary
-        owner={owner}
-        name={name}
-        repo={repo}
-        branch={branch}
-        tree={tree}
-        languages={languages}
-        readme={readme}
-        demo={demo}
-        onNavigate={onNavigate}
-        onStartTour={onStartTour}
-        tourLoading={tourLoading}
-      />
+      {/* Visual Media Gallery pulled directly from the repo */}
+      {repoImages.length > 0 && (
+        <section className="ov-gallery" aria-label="Visuals from this repository">
+          <div className="ov-sec-head">
+            <span className="mono ai-kicker">Visuals from the repo</span>
+            <span className="mono muted">{repoImages.length} {repoImages.length === 1 ? 'asset' : 'assets'} · click to inspect</span>
+          </div>
+          <div className="ov-gallery-grid">
+            {repoImages.map((img) => (
+              <button key={img.path} className="ov-shot" onClick={() => onNavigate(img.path)} title={img.path}>
+                <div className="ov-shot-frame">
+                  <img src={img.url} alt={img.name} loading="lazy" />
+                </div>
+                <span className="mono ov-shot-cap">{img.path}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
+      {/* Bento Grid: AI Summary + Quick Architecture Snapshot */}
+      <div className="ov-bento">
+        <RepoSummary
+          owner={owner}
+          name={name}
+          repo={repo}
+          branch={branch}
+          tree={tree}
+          languages={languages}
+          readme={readme}
+          demo={demo}
+          onNavigate={onNavigate}
+          onStartTour={onStartTour}
+          tourLoading={tourLoading}
+        />
+
+        <aside className="ov-snap" aria-label="Repository quick map">
+          <span className="mono ai-kicker">Quick map</span>
+          <h3>Jump straight in</h3>
+          {keyFiles.length > 0 && (
+            <div className="ov-snap-group">
+              <span className="mono muted">Key entry files</span>
+              <div className="ov-snap-chips">
+                {keyFiles.map((f) => (
+                  <button key={f} className="file-chip mono" onClick={() => onNavigate(f)}>
+                    {f} →
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {topFolders.length > 0 && (
+            <div className="ov-snap-group">
+              <span className="mono muted">Top folders</span>
+              <div className="ov-snap-chips">
+                {topFolders.map((d) => (
+                  <button key={d.path} className="chip mono" onClick={() => onNavigate(d.path)}>
+                    ▸ {d.name}/
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <p className="hand ov-snap-note">or hit Graph to see every import</p>
+        </aside>
+      </div>
+
+      {/* Rendered README */}
       <section className="readme" aria-label="README">
         <div className="viewer-bar">
           <span className="mono">README.md</span>
