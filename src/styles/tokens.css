@@ -1,8 +1,8 @@
 /* Design tokens, taken from the landing page.
    Every page uses these. Change a colour here, not in a component. */
 :root {
-  --void: #06050d;
-  --ink: #0d0b1a;
+  --void: #040309;
+  --ink: #0a0816;
   --violet: #5b3df0;
   --deep: #3a22b8;
   --sky: #7fb4ff;
@@ -20,7 +20,7 @@
   --t3: rgb(255 255 255 / .6);
   --line: rgb(255 255 255 / .16);
   --wash: rgb(255 255 255 / .08);
-  --panel: rgb(13 11 26 / .8);
+  --panel: rgb(10 8 22 / .85);
 
   --sans: "Inter Tight", "Helvetica Neue", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;

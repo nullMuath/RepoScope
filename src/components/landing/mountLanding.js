@@ -15,60 +15,131 @@ export function mountLanding(root) {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const cleanups = [];
 
-  /* ---------- aurora ripples ---------- */
+  /* ---------- background: sonar ripples in RepoScope violet ---------- */
   function aurora(el, id) {
-    const rx = [170, 330, 510, 720, 960, 1240], op = [1, .95, .85, .7, .5, .32];
+    const rx = [190, 380, 600, 850, 1130, 1440], op = [.9, .75, .6, .45, .32, .2];
     let s = `<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice"><defs>
-     <filter id="b${id}" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency=".002 .006" numOctaves="2" seed="${id + 5}" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="38"/><feGaussianBlur stdDeviation="7"/></filter></defs>
+     <filter id="b${id}" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency=".002 .005" numOctaves="2" seed="${id + 5}" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="30"/><feGaussianBlur stdDeviation="9"/></filter>
+     <radialGradient id="h${id}" cx=".5" cy="1" r=".7"><stop offset="0" stop-color="#7b5cff" stop-opacity=".55"/><stop offset=".5" stop-color="#3a1fb0" stop-opacity=".18"/><stop offset="1" stop-color="#3a1fb0" stop-opacity="0"/></radialGradient></defs>
+     <rect width="1600" height="900" fill="url(#h${id})"/>
      <g class="breathe" filter="url(#b${id})">`;
     for (let i = rx.length - 1; i >= 0; i--) {
-      const r = rx[i], ry = r * .55, o = op[i], fill = i < 4 ? `fill="#cfeee6" fill-opacity="${.2 - i * .04}"` : 'fill="none"';
-      s += `<g opacity="${o}"><ellipse cx="800" cy="1150" rx="${r}" ry="${ry}" ${fill} stroke="#4326c9" stroke-width="${76 - i * 6}"/><ellipse cx="800" cy="1150" rx="${r}" ry="${ry}" fill="none" stroke="#7fb4ff" stroke-width="${44 - i * 4}"/><ellipse cx="800" cy="1150" rx="${r}" ry="${ry}" fill="none" stroke="#dff7ee" stroke-width="${20 - i * 2}"/><ellipse cx="800" cy="1150" rx="${r - 3}" ry="${ry - 3}" fill="none" stroke="#6f9a14" stroke-width="6"/></g>`;
+      const r = rx[i], ry = r * .5;
+      s += `<g opacity="${op[i]}"><ellipse cx="800" cy="1140" rx="${r}" ry="${ry}" fill="none" stroke="#1e1170" stroke-width="${64 - i * 6}"/><ellipse cx="800" cy="1140" rx="${r}" ry="${ry}" fill="none" stroke="#4a2fd6" stroke-width="${22 - i * 2}"/><ellipse cx="800" cy="1140" rx="${r}" ry="${ry}" fill="none" stroke="#b9a8ff" stroke-width="2.5"/></g>`;
     }
-    s += `<ellipse cx="800" cy="590" rx="210" ry="20" fill="#ffb347" opacity=".95"/><ellipse cx="800" cy="835" rx="90" ry="11" fill="#ffc874" opacity=".85"/></g></svg>`;
+    s += `<ellipse cx="800" cy="900" rx="320" ry="40" fill="#8f6bff" opacity=".35"/></g></svg>`;
     el.innerHTML = s;
   }
   $$('.aurora').forEach((el, i) => aurora(el, i));
   cleanups.push(() => $$('.aurora').forEach((el) => { el.innerHTML = ''; }));
 
+  /** Lets the nodes of an SVG graph be dragged. A press that doesn't move stays a click.
+   *  @param svg     the <svg> the nodes live in (for screen → viewBox maths)
+   *  @param onMove  (node, x, y) => void, called with viewBox coords while dragging
+   *  @returns bind(node, g): wires one node's <g>; node.dragged is true right after a drag */
+  function draggable(svg, onMove, onEnd) {
+    return (n, g) => {
+      g.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault(); // no text selection while dragging
+        const m =svg.getScreenCTM()?.inverse(); if (!m) return;
+        const at = (ev) => new DOMPoint(ev.clientX, ev.clientY).matrixTransform(m);
+        const p0 = at(e), ox = n.x - p0.x, oy = n.y - p0.y, sx = e.clientX, sy = e.clientY;
+        let moving = false;
+        n.dragged = false;
+        // listen on window: until the pointer moves, events go to whatever is under it, not the node
+        const move = (ev) => {
+          if (ev.pointerId !== e.pointerId) return;
+          if (!moving && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+          if (!moving) { moving = true; n.dragged = true; g.classList.add('drag'); }
+          const p = at(ev); onMove(n, p.x + ox, p.y + oy);
+        };
+        const up = (ev) => {
+          if (ev.pointerId !== e.pointerId) return;
+          removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+          g.classList.remove('drag');
+          if (!moving) return;
+          // swallow the click that ends a drag, so it doesn't select or clear anything
+          const eat = (c) => { c.stopPropagation(); c.preventDefault(); };
+          addEventListener('click', eat, { capture: true, once: true });
+          setTimeout(() => removeEventListener('click', eat, { capture: true }), 0);
+          if (onEnd) onEnd(n);
+        };
+        addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+      });
+    };
+  }
+  // a hand-drawn arrow: a gentle curve plus an open head
+  function arrow(x1, y1, x2, y2, bendMax = 26) {
+    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, bend = Math.min(bendMax, len * .22), cx = (x1 + x2) / 2 - dy / len * bend, cy = (y1 + y2) / 2 + dx / len * bend, a = Math.atan2(y2 - cy, x2 - cx), h = Math.min(13, len * .3);
+    return `M${x1} ${y1}Q${cx} ${cy} ${x2} ${y2}M${x2 - Math.cos(a - .5) * h} ${y2 - Math.sin(a - .5) * h}L${x2} ${y2}L${x2 - Math.cos(a + .5) * h} ${y2 - Math.sin(a + .5) * h}`;
+  }
+
   /* ---------- hero scope ---------- */
   (function () {
-    const G = $('#scopeG'), rd = $('#readout'), idle = 'Select a node to inspect it', all = [];
+    const svg = $('#scopeSvg'), G = $('#scopeG'), rd = $('#readout'), idle = rd.textContent, all = [], edges = [];
     G.textContent = '';
+    // bezel ticks: a short one every 6°, a long one every 30°
+    const TK = $('#scopeTicks'); TK.textContent = '';
+    for (let d = 0; d < 360; d += 6) {
+      const a = d * Math.PI / 180, long = d % 30 === 0, r1 = 350, r2 = long ? 336 : 343;
+      mk('line', { class: long ? 'tick l' : 'tick', x1: 400 + Math.cos(a) * r1, y1: 400 + Math.sin(a) * r1, x2: 400 + Math.cos(a) * r2, y2: 400 + Math.sin(a) * r2 }, TK);
+    }
+    // sweep: thin fading slices trailing a bright leading edge
+    const SW = $('#sweep'); SW.textContent = '';
+    for (let i = 0; i < 18; i++) {
+      const a0 = -(i + 1) * 3 * Math.PI / 180, a1 = -i * 3 * Math.PI / 180;
+      mk('path', { d: `M400 400L${400 + Math.cos(a0) * 350} ${400 + Math.sin(a0) * 350}A350 350 0 0 1 ${400 + Math.cos(a1) * 350} ${400 + Math.sin(a1) * 350}Z`, fill: '#8f7bff', 'fill-opacity': (.22 * (1 - i / 18) ** 2).toFixed(3) }, SW);
+    }
+    mk('line', { x1: 400, y1: 400, x2: 750, y2: 400, stroke: '#cbbcff', 'stroke-width': 1.5, 'stroke-opacity': .9 }, SW);
+
     const fol = [
-      { n: 'src/pages', x: 270, y: 280, c: 'l', f: ['Home.jsx', 'Login.jsx', 'Board.jsx', 'Profile.jsx'] },
-      { n: 'src/data', x: 535, y: 265, c: 'f', f: ['api.js', 'supabase.js', 'useUser.js', '.env', 'cache.js'] },
-      { n: 'src/ui', x: 545, y: 535, c: 'm', f: ['Button.jsx', 'Navbar.jsx', 'Modal.jsx'] },
-      { n: 'scripts', x: 255, y: 535, c: 'n', f: ['seed.js', 'build.sh', 'migrate.sh'] }];
+      { n: 'src/pages', x: 270, y: 290, c: 'l', f: ['Home.jsx', 'Login.jsx', 'Board.jsx', 'Profile.jsx'] },
+      { n: 'src/data', x: 530, y: 290, c: 'f', f: ['api.js', 'supabase.js', 'useUser.js', '.env', 'cache.js'] },
+      { n: 'src/ui', x: 535, y: 525, c: 'm', f: ['Button.jsx', 'Navbar.jsx', 'Modal.jsx'] },
+      { n: 'scripts', x: 265, y: 525, c: 'n', f: ['seed.js', 'build.sh', 'migrate.sh'] }];
+    const clamp = (v) => Math.max(70, Math.min(730, v));
+    const place = (n) => { n.g.setAttribute('transform', `translate(${n.x},${n.y})`); };
+    const drawEdges = () => edges.forEach((e) => { e.l.setAttribute('x1', e.a.x); e.l.setAttribute('y1', e.a.y); e.l.setAttribute('x2', e.b.x); e.l.setAttribute('y2', e.b.y); });
+    const arr = $('#scopeArr'); let envN = null;
+    // the annotation always points at .env, wherever it has been dragged
+    const drawArr = () => { if (envN) arr.setAttribute('d', arrow(600, 112, envN.x + 10, envN.y - 14, 34)); };
+    const bind = draggable(svg, (n, x, y) => {
+      const dx = clamp(x) - n.x, dy = clamp(y) - n.y;
+      [n, ...n.kids].forEach((k) => { k.x += dx; k.y += dy; place(k); });
+      drawEdges(); drawArr();
+    });
     const node = (x, y, r, cls, label, info, isDir) => {
-      const g = mk('g', { tabindex: 0, role: 'button', 'aria-label': info, style: 'cursor:pointer' }, G);
-      isDir ? mk('rect', { x: x - r, y: y - r, width: r * 2, height: r * 2, class: 'sn ' + cls }, g) : mk('circle', { cx: x, cy: y, r, class: 'sn ' + cls }, g);
-      mk('text', { x, y: y + r + 16, class: 'slab', 'text-anchor': 'middle' }, g).textContent = label;
-      const n = { g, info, nb: new Set() }; all.push(n);
-      const pick = () => sel(n);
-      g.onclick = (e) => { e.stopPropagation(); pick(); };
-      g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
+      const g = mk('g', { class: 'snode', tabindex: 0, role: 'button', 'aria-label': info }, G);
+      isDir ? mk('rect', { x: -r, y: -r, width: r * 2, height: r * 2, rx: 3, class: 'sn ' + cls }, g) : mk('circle', { r, class: 'sn ' + cls }, g);
+      mk('text', { y: r + 16, class: 'slab', 'text-anchor': 'middle' }, g).textContent = label;
+      const n = { g, x, y, info, nb: new Set(), kids: [] }; all.push(n); place(n);
+      g.onclick = (e) => { e.stopPropagation(); if (!n.dragged) sel(n); n.dragged = false; };
+      g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sel(n); } };
+      bind(n, g);
       return n;
     };
-    const edges = [];
-    const link = (a, b, p, q) => { const l = mk('line', { class: 'sedge', x1: p[0], y1: p[1], x2: q[0], y2: q[1] }); G.insertBefore(l, G.firstChild); a.nb.add(b); b.nb.add(a); edges.push({ l, a, b }); };
+    const link = (a, b) => { const l = mk('line', { class: 'sedge' }); G.insertBefore(l, G.firstChild); a.nb.add(b); b.nb.add(a); edges.push({ l, a, b }); };
     const rootN = node(400, 400, 16, 'm', 'root', 'root · 4 folders', true);
     fol.forEach((d) => {
       const dir = node(d.x, d.y, 10 + d.f.length * 2.4, d.c, d.n, d.n + ' · ' + d.f.length + ' files', true);
-      link(rootN, dir, [400, 400], [d.x, d.y]);
+      link(rootN, dir);
       d.f.forEach((nm, i) => {
-        const a = i / d.f.length * Math.PI * 2 + .4, x = d.x + Math.cos(a) * 108, y = d.y + Math.sin(a) * 86, risky = nm === '.env';
-        const f = node(x, y, 5 + (i % 3) * 2, risky ? 'r' : d.c, nm + (risky ? ' !' : ''), d.n + '/' + nm + (risky ? ' · risk: keys committed to the repo' : ''));
-        link(dir, f, [d.x, d.y], [x, y]);
+        const a = i / d.f.length * Math.PI * 2 + .4, x = d.x + Math.cos(a) * 100, y = d.y + Math.sin(a) * 80, risky = nm === '.env';
+        const f = node(x, y, 5 + (i % 3) * 2, risky ? 'r' : d.c, nm, d.n + '/' + nm + (risky ? ' · risk: keys committed to the repo' : ''));
+        if (risky) { envN = f; f.g.classList.add('risky'); }
+        dir.kids.push(f);
+        link(dir, f);
       });
     });
+    drawEdges(); drawArr();
     function sel(s) {
       all.forEach((n) => { n.g.style.opacity = !s || n === s || s.nb.has(n) ? 1 : .15; });
       edges.forEach((e) => { e.l.style.opacity = !s || e.a === s || e.b === s ? 1 : .12; });
       rd.textContent = s ? s.info : idle;
     }
-    $('#scopeSvg').onclick = () => sel(null);
-    cleanups.push(() => { G.textContent = ''; });
+    svg.onclick = () => sel(null);
+    cleanups.push(() => { G.textContent = ''; TK.textContent = ''; SW.textContent = ''; });
   })();
 
   /* ---------- demo repo (sample data) ---------- */
@@ -127,6 +198,21 @@ export function mountLanding(root) {
   edgeG.textContent = ''; nodeG.textContent = ''; arrowG.textContent = '';
   const mobile = matchMedia('(max-width:700px)');
   L.forEach((l) => { l.el = mk('line', { class: 'edge', 'marker-end': 'url(#ah)' }, edgeG); });
+  function layEdges() {
+    L.forEach((l) => {
+      const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y, len = Math.hypot(dx, dy) || 1;
+      l.el.setAttribute('x1', l.s.x + dx / len * l.s.r); l.el.setAttribute('y1', l.s.y + dy / len * l.s.r);
+      l.el.setAttribute('x2', l.t.x - dx / len * (l.t.r + 4)); l.el.setAttribute('y2', l.t.y - dy / len * (l.t.r + 4));
+    });
+  }
+  let raf = 0;
+  const bindDrag = draggable($('#g'), (n, x, y) => {
+    n.x = Math.max(24, Math.min(776, x)); n.y = Math.max(24, Math.min(536, y));
+    n.g.setAttribute('transform', `translate(${n.x},${n.y})`);
+    layEdges();
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(() => pointAt(pointed, true));
+  });
+  cleanups.push(() => cancelAnimationFrame(raf));
   N.forEach((n) => {
     const g = mk('g', { class: 'node', transform: `translate(${n.x},${n.y})`, tabindex: 0, role: 'button', 'aria-label': n.name, style: `--c:${C[n.grp]}` }, nodeG);
     mk('circle', { class: 'halo', r: n.r + 7 }, g);
@@ -135,8 +221,9 @@ export function mountLanding(root) {
     mk('path', { class: 'tomb', d: 'M-11 12V-4a11 11 0 0 1 22 0V12z' }, inner); mk('text', { class: 'rip', y: 6 }, inner).textContent = 'RIP';
     const lb = mk('text', { class: 'lbl', y: n.r + 17 }, g); lb.textContent = n.name; if (n.x < 150) { lb.setAttribute('x', -n.r); lb.style.textAnchor = 'start'; }
     n.g = g; n.inner = inner;
-    g.onclick = (e) => { e.stopPropagation(); choose(n.id); };
+    g.onclick = (e) => { e.stopPropagation(); if (!n.dragged) choose(n.id); n.dragged = false; };
     g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(n.id); } };
+    bindDrag(n, g);
   });
   $('#g').onclick = () => choose(null);
   cleanups.push(() => { edgeG.textContent = ''; nodeG.textContent = ''; arrowG.textContent = ''; });
@@ -144,21 +231,21 @@ export function mountLanding(root) {
   let T = TOTAL, sel = null, ask = null, noteI = -1, playing = null, touched = false, prevVis = new Set(N.map((n) => n.id));
   const isDead = (n) => n.died && T >= n.died, vis = (n) => n.born <= T;
 
-  function arrow(x1, y1, x2, y2) {
-    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, bend = Math.min(26, len * .2), cx = (x1 + x2) / 2 - dy / len * bend, cy = (y1 + y2) / 2 + dx / len * bend, a = Math.atan2(y2 - cy, x2 - cx), h = 13;
-    return `M${x1} ${y1}Q${cx} ${cy} ${x2} ${y2}M${x2 - Math.cos(a - .5) * h} ${y2 - Math.sin(a - .5) * h}L${x2} ${y2}L${x2 - Math.cos(a + .5) * h} ${y2 - Math.sin(a + .5) * h}`;
-  }
   const fo = $('#g foreignObject');
   function placeNote(text, id) {
     const t = by[id], W = 210, lines = Math.max(1, Math.ceil(text.length * 13.5 / W)), H = lines * 28 + 6;
     const cands = [0, 36, 72].flatMap((m) => [[-1, -1], [1, -1], [-1, 1], [1, 1], [-1, 0], [1, 0], [0, -1], [0, 1]].map((d) => [...d, m])).map(([sx, sy, m]) => {
-      const gap = t.r + 34 + m;
-      let x = sx < 0 ? t.x - gap - W : sx > 0 ? t.x + gap : t.x - W / 2, y = sy < 0 ? t.y - gap - H + 18 : sy > 0 ? t.y + gap + 6 : t.y - H / 2;
+      // leave room for the arrow, and for the target's own label when the note goes below it
+      const gx = t.r + 48 + m, gy = t.r + 40 + m + (sy > 0 ? 26 : 0);
+      let x = sx < 0 ? t.x - gx - W : sx > 0 ? t.x + gx : t.x - W / 2, y = sy < 0 ? t.y - gy - H : sy > 0 ? t.y + gy : t.y - H / 2;
       x = Math.max(8, Math.min(792 - W, x)); y = Math.max(8, Math.min(562 - H, y));
       let pen = 0;
       N.forEach((n) => { if (!vis(n)) return; const hw = Math.max(n.r, n.name.length * 4.2) + 10; if (n.x + hw > x && n.x - hw < x + W && n.y + n.r + 24 > y && n.y - n.r - 10 < y + H) pen += 10; });
       if (x < 10 || y < 10) pen += 1;
-      pen += Math.hypot(x + W / 2 - t.x, y + H / 2 - t.y) / 100 + m / 400;
+      if (sx === 0 && sy > 0) pen += 3; // straight below: the arrow would run through the label
+      const d = Math.hypot(x + W / 2 - t.x, y + H / 2 - t.y);
+      if (d < t.r + 70) pen += 6; // too close: no room for a readable arrow
+      pen += d / 100 + m / 400;
       return { x, y, pen, sx };
     }).sort((a, b) => a.pen - b.pen)[0];
     fo.setAttribute('x', cands.x); fo.setAttribute('y', cands.y); fo.setAttribute('width', W); fo.setAttribute('height', H);
@@ -167,15 +254,22 @@ export function mountLanding(root) {
       sy = gnote.style.textAlign === 'center' ? (cands.y + H / 2 < t.y ? cands.y + H + 2 : cands.y - 2) : cands.y + H / 2;
     return [sx, sy];
   }
-  function pointAt(id) {
-    arrowG.textContent = ''; N.forEach((n) => n.g.classList.remove('pin'));
+  let pointed = null;
+  function pointAt(id, still) {
+    arrowG.textContent = ''; N.forEach((n) => n.g.classList.remove('pin')); pointed = id;
     if (!id || !by[id] || !vis(by[id])) return;
     const t = by[id];
     if (mobile.matches) { t.g.classList.add('pin'); return; }
-    const [sx, sy] = placeNote(gnote.textContent, id), dx = t.x - sx, dy = t.y - sy, len = Math.hypot(dx, dy) || 1, ex = t.x - dx / len * (t.r + 10), ey = t.y - dy / len * (t.r + 10);
+    const [sx, sy] = placeNote(gnote.textContent, id);
+    let ex, ey;
+    if (sy > t.y + t.r) { // coming from below: land on the node's side, clear of its label
+      const side = sx < t.x ? -1 : 1; ex = t.x + side * (t.r + 9); ey = t.y + 3;
+    } else {
+      const dx = t.x - sx, dy = t.y - sy, len = Math.hypot(dx, dy) || 1; ex = t.x - dx / len * (t.r + 9); ey = t.y - dy / len * (t.r + 9);
+    }
     [['arr b', arrow(sx + 2, sy + 3, ex + 2, ey + 2)], ['arr', arrow(sx, sy, ex, ey)]].forEach(([c, d]) => {
       const p = mk('path', { class: c, d, pathLength: 1 }, arrowG);
-      if (!reduce) { p.style.strokeDasharray = '1'; p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 600, easing: 'ease-out', fill: 'both' }); }
+      if (!reduce && !still) { p.style.strokeDasharray = '1'; p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 600, easing: 'ease-out', fill: 'both' }); }
     });
   }
   function setNote(text, target) { gnote.textContent = text; noteM.textContent = text; pointAt(target); }
@@ -197,10 +291,8 @@ export function mountLanding(root) {
       const on = l.from <= T && (!l.to || T < l.to) && vis(l.s) && vis(l.t); l.el.style.display = on ? '' : 'none';
       const hi = ask ? pair.has(l.s.id + '|' + l.t.id) : sel && (l.s.id === sel || l.t.id === sel);
       l.el.classList.toggle('hi', !!hi); l.el.classList.toggle('dim', !!keep && !hi);
-      const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y, len = Math.hypot(dx, dy) || 1;
-      l.el.setAttribute('x1', l.s.x + dx / len * l.s.r); l.el.setAttribute('y1', l.s.y + dy / len * l.s.r);
-      l.el.setAttribute('x2', l.t.x - dx / len * (l.t.r + 4)); l.el.setAttribute('y2', l.t.y - dy / len * (l.t.r + 4));
     });
+    layEdges();
     $('#range').value = T;
     const c = LOG[T];
     $('#tl').innerHTML = T >= TOTAL ? '<b>Today</b> · 120 commits · drag back to day one' : `<b>${fmtD(T)}</b> · commit ${T}/${TOTAL} · ${c.hash} "${esc(c.msg)}" by @${c.who}`;

@@ -43,27 +43,33 @@ export default function Landing() {
               </RepoInput>
             </div>
             <div className="paste hand" aria-hidden="true">
-              <svg viewBox="0 0 64 48"><path className="arr" d="M8 44C6 28 18 14 52 8M42 2L53 8L43 17" /></svg>
+              <svg viewBox="0 0 70 50"><path className="arr" d="M66 42C44 44 20 34 10 8M3 19L10 7L21 15" /></svg>
               <span>any public repo works</span>
             </div>
           </div>
           <div className="scope">
             <div className="lens">
               <svg id="scopeSvg" viewBox="0 0 800 800" role="img" aria-label="A radar showing a repository as folders and files, with one risky file highlighted">
-                <defs><linearGradient id="sw" x1="0" x2="1"><stop offset="0" stopColor="#7c8cff" stopOpacity="0" /><stop offset="1" stopColor="#c79bff" stopOpacity=".35" /></linearGradient></defs>
-                <circle className="ring-l" cx="400" cy="400" r="350" /><circle className="ring-l" cx="400" cy="400" r="240" /><circle className="ring-l" cx="400" cy="400" r="120" />
-                <path className="ring-l" d="M50 400H750M400 50V750" />
-                <g className="sweep"><path d="M400 400L750 400A350 350 0 0 1 703 575Z" fill="url(#sw)" /><path d="M400 400L703 575" stroke="#c79bff" /></g>
-                <g className="orbit" aria-hidden="true"><path id="orb" d="M400 25a375 375 0 1 1-.1 0" fill="none" /><text><textPath href="#orb" textLength="2340">scan · map · inspect · trace · scan · map · inspect · trace · scan · map · inspect · trace ·</textPath></text></g>
+                <defs>
+                  <radialGradient id="lensBg"><stop offset="0" stopColor="#6a4bff" stopOpacity=".16" /><stop offset=".7" stopColor="#2b1b8a" stopOpacity=".08" /><stop offset="1" stopColor="#2b1b8a" stopOpacity="0" /></radialGradient>
+                </defs>
+                <circle cx="400" cy="400" r="350" fill="url(#lensBg)" />
+                <g className="rings" aria-hidden="true">
+                  <circle className="ring-l dash" cx="400" cy="400" r="117" /><circle className="ring-l dash" cx="400" cy="400" r="233" /><circle className="ring-l" cx="400" cy="400" r="350" />
+                  <path className="ring-l dash" d="M50 400H750M400 50V750" />
+                  <g id="scopeTicks" />
+                </g>
+                <g className="sweep" id="sweep" aria-hidden="true" />
+                <g className="orbit" aria-hidden="true"><path id="orb" d="M400 22a378 378 0 1 1-.1 0" fill="none" /><text><textPath href="#orb" textLength="2370" lengthAdjust="spacing">scan · map · inspect · trace · scan · map · inspect · trace · scan · map · inspect · trace · scan · map · inspect · trace · scan · map · inspect · trace · scan · map · inspect · trace · </textPath></text></g>
                 <g id="scopeG" />
-                <g className="hand" aria-hidden="true">
-                  <text x="520" y="70" fontSize="38" fill="#ffe3a8" style={{ fontFamily: 'var(--hand)' }}>this one has your</text>
-                  <text x="540" y="108" fontSize="38" fill="#ffe3a8" style={{ fontFamily: 'var(--hand)' }}>passwords in it</text>
-                  <path className="arr" d="M560 128C520 140 500 160 490 178M490 150L489 179L514 172" />
+                <g className="hand note-h" aria-hidden="true">
+                  <text x="560" y="58">this one has your</text>
+                  <text x="584" y="96">passwords in it</text>
+                  <path className="arr" id="scopeArr" />
                 </g>
               </svg>
             </div>
-            <p className="readout mono" id="readout" aria-live="polite">Select a node to inspect it</p>
+            <p className="readout mono" id="readout" aria-live="polite">Click a node to inspect it · drag to move it</p>
           </div>
         </section>
 
@@ -77,7 +83,7 @@ export default function Landing() {
           <div className="body">
             <p className="repochip mono">nullmuath/totally-secure-app · sample repo, made-up history</p>
             <h3 className="dtitle">Drag the slider. Watch a repo grow.</h3>
-            <p className="dsub">Every dot is a file. Every line is an import. Scrub back to day one, then forward to see where it all went wrong. Click any file.</p>
+            <p className="dsub">Every dot is a file. Every line is an import. Scrub back to day one, then forward to see where it all went wrong. Click any file, or drag it somewhere else.</p>
             <div className="demo">
               <div className="stage" id="stage">
                 <p className="note-m" id="noteM" />
