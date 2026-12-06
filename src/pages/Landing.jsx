@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { mountLanding } from '../components/landing/mountLanding';
-import RepoInput from '../components/repo/RepoInput';
 import SiteFooter from '../components/layout/SiteFooter';
+import RepoLink from '../components/layout/RepoLink';
 import UserMenu from '../components/layout/UserMenu';
 import { useAuth } from '../hooks/useAuth';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -22,12 +22,15 @@ export default function Landing() {
     <div className="landing" ref={root}>
       <header>
         <Link className="logo" to="/"><i />RepoScope</Link>
-        <a className="gh-link" href="https://github.com/nullMuath/RepoScope" target="_blank" rel="noopener noreferrer" aria-label="RepoScope on GitHub" title="View RepoScope on GitHub">
-          <svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" /></svg>
-        </a>
-        <nav><a href="#demo">Demo</a><a href="#features">Features</a><a href="#health">What it finds</a></nav>
+        <RepoLink />
+        <nav>
+          <NavLink to="/explore">Explore</NavLink>
+          <NavLink to="/compare">Compare</NavLink>
+          <NavLink to="/demo">Demo</NavLink>
+          <a href="#features">Features</a>
+        </nav>
         <div className="acts">
-          {user ? <Link className="btn" to="/dashboard">Dashboard</Link> : <a className="btn" href="#scan">Scan repo</a>}
+          {user && <Link className="btn" to="/dashboard">Workspace</Link>}
           <UserMenu />
         </div>
       </header>
@@ -41,13 +44,14 @@ export default function Landing() {
             <p className="tag grain">see through your code</p>
             <p className="lead">Paste a GitHub repo. Get a map of every file, who touched it, and everything that quietly died along the way.</p>
             <div id="scan">
-              <RepoInput>
-                <a className="btn" href="#demo">Try the demo</a>
-              </RepoInput>
+              <div className="hero-cta">
+                <Link className="btn main" to="/demo">Click here to see a demo →</Link>
+                <RepoLink className="btn icon" />
+              </div>
             </div>
             <div className="paste hand" aria-hidden="true">
               <svg viewBox="0 0 70 50"><path className="arr" d="M66 42C44 44 20 34 10 8M3 19L10 7L21 15" /></svg>
-              <span>any public repo works</span>
+              <span>click, it won't bite</span>
             </div>
           </div>
           <div className="scope">
@@ -87,7 +91,24 @@ export default function Landing() {
             <p className="repochip mono">nullmuath/totally-secure-app · sample repo, made-up history</p>
             <h3 className="dtitle">Drag the slider. Watch a repo grow.</h3>
             <p className="dsub">Every dot is a file. Every line is an import. Scrub back to day one, then forward to see where it all went wrong. Click any file, or drag it somewhere else.</p>
-            <div className="demo">
+            <div className="wb">
+              <div className="wb-bar mono">
+                <span className="wb-badge">demo</span>
+                <span className="wb-repo">nullmuath/totally-secure-app</span>
+                <span className="wb-branch">⎇ main</span>
+                <div className="wb-tabs" role="tablist" aria-label="Sample views">
+                  <button role="tab" data-tab="overview">Overview</button>
+                  <button role="tab" data-tab="graph" className="on">Graph</button>
+                  <button role="tab" data-tab="code">Code</button>
+                </div>
+                <span className="wb-stats" id="wbStats" />
+              </div>
+              <div className="wb-body">
+                <aside className="wb-tree" id="tree" aria-label="Sample files" />
+                <div className="wb-main">
+                  <div className="wb-pane ov" id="paneOverview" hidden />
+                  <div className="wb-pane" id="paneGraph">
+                    <div className="demo">
               <div className="stage" id="stage">
                 <p className="note-m" id="noteM" />
                 <svg id="g" viewBox="0 0 800 570" role="group" aria-label="Sample repository graph. Use the slider below to change the commit.">
@@ -99,7 +120,12 @@ export default function Landing() {
                   <span><i style={{ background: '#d9f7ee' }} />core</span><span><i style={{ background: '#c79bff' }} />pages</span><span><i style={{ background: '#7fb4ff' }} />data</span><span><i style={{ background: '#7c8cff' }} />shared</span><span><i style={{ background: '#ff7a8a' }} />risky</span><span><i style={{ background: '#9a97b0' }} />dead</span><span><i style={{ background: '#ffb347' }} />just added</span>
                 </div>
               </div>
-              <aside className="panel" id="panel" aria-live="polite" />
+                      <aside className="panel" id="panel" aria-live="polite" />
+                    </div>
+                  </div>
+                  <div className="wb-pane cv" id="paneCode" hidden />
+                </div>
+              </div>
             </div>
             <div className="ctl">
               <div className="ctlrow">
@@ -156,8 +182,11 @@ export default function Landing() {
         <section className="cta">
           <div className="aurora" aria-hidden="true" />
           <h2>Point it at your repo.</h2>
-          <p className="lead">Paste a link. Drag the slider. Find out what you built.</p>
-          <RepoInput />
+          <p className="lead">Sign in with GitHub, pick a repo, drag the slider. Find out what you built.</p>
+          <div className="hero-cta">
+            <Link className="btn main" to="/login">Sign in with GitHub</Link>
+            <Link className="btn" to="/demo">See the demo</Link>
+          </div>
         </section>
       </main>
 
