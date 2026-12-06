@@ -1,5 +1,6 @@
 import { NavLink, Link, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
+import RepoLink from './RepoLink';
 import UserMenu from './UserMenu';
 import SiteFooter from './SiteFooter';
 import RateLimitBanner from '../repo/RateLimitBanner';
@@ -15,6 +16,7 @@ export default function AppShell() {
     <div className={`shell ${tool ? 'shell-tool' : ''}`}>
       <header className="app-header">
         <Link className="logo" to={user ? '/dashboard' : '/'}><i />RepoScope</Link>
+        <RepoLink />
         <nav>
           {user ? (
             <>
