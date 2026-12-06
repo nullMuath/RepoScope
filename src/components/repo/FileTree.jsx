@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { fileTone } from '../../lib/highlight';
 
 const ROW = 26;       // px, fixed so we can window the list
 const OVERSCAN = 12;  // extra rows above/below the viewport
@@ -118,7 +119,13 @@ export default function FileTree({ rows, expanded, selected, loadingDirs, onTogg
               title={node.path}
             >
               <span className="fico" aria-hidden="true">
-                {loading ? <span className="spin" style={{ width: 10, height: 10 }} /> : isDir ? (open ? '▾' : '▸') : node.type === 'submodule' ? '↗' : ''}
+                {loading
+                  ? <span className="spin" style={{ width: 10, height: 10 }} />
+                  : isDir
+                    ? (open ? '▾' : '▸')
+                    : node.type === 'submodule'
+                      ? '↗'
+                      : <i className="fdot" style={{ background: fileTone(node.path) || 'var(--t3)' }} />}
               </span>
               <span className={`fname-t ${isDir ? '' : 'file'}`}>{flat ? node.path : node.name}</span>
             </div>

@@ -172,6 +172,10 @@ export async function getFileText(owner, name, commitSha, path, { size, isPrivat
   }, signal);
 }
 
+/** Direct raw.githubusercontent.com URL for public files (used for image previews & README assets). */
+export const rawUrl = (owner, name, ref, path) =>
+  `${RAW}/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(ref)}/${enc(path)}`;
+
 /** Link to view a path on github.com */
 export const githubUrl = (owner, name, ref, path = '', isDir = false) =>
   `https://github.com/${owner}/${name}${path ? `/${isDir ? 'tree' : 'blob'}/${ref}/${enc(path)}` : ''}`;

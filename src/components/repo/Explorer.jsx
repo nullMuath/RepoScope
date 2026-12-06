@@ -3,17 +3,22 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useRepo } from '../../hooks/useRepo';
 import { useAuth } from '../../hooks/useAuth';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
-import { getReadme, githubUrl, listBranches } from '../../services/github';
+import { getFileText, getReadme, githubUrl, listBranches } from '../../services/github';
 import { saveRepo } from '../../services/db';
+import { buildSummaryContext, demoGenerateTour, generateTour } from '../../services/ai';
 import { friendly } from '../../services/errors';
-import { ancestors, flatten, searchPaths } from '../../lib/tree';
+import { allFilePaths, ancestors, flatten, searchPaths } from '../../lib/tree';
 import { ago, bytes, num } from '../../lib/format';
+import { renderMarkdown } from '../../lib/markdown';
 import FileTree from './FileTree';
 import FileViewer from './FileViewer';
 import RepoSummary from './RepoSummary';
+import GuidedTour from './GuidedTour';
 import LanguageBar from './LanguageBar';
 import { FullPageSpinner, Spinner } from '../ui/Spinner';
 import EmptyState from '../ui/EmptyState';
+
+const MANIFESTS = ['package.json', 'requirements.txt', 'pyproject.toml', 'Cargo.toml', 'go.mod'];
 
 /**
  * The whole-repo page: file tree on the left, file / folder / overview on the right.
@@ -33,9 +38,35 @@ export default function Explorer({ owner, name, demo = false }) {
   const deferredQuery = useDeferredValue(query);
   const [saved, setSaved] = useState(null); // null | 'saved' | 'error'
   const [sideOpen, setSideOpen] = useState(false); // mobile drawer
+  const [sideCollapsed, setSideCollapsed] = useState(false); // desktop collapse
+  const [askOpen, setAskOpen] = useState(false);
 
-  // reset per repo
-  useEffect(() => { setExpanded(new Set()); setQuery(''); setSaved(null); }, [owner, name, ref]);
+  // Guided tour state
+  const [tour, setTour] = useState(null);
+  const [tourIndex, setTourIndex] = useState(0);
+  const [tourLoading, setTourLoading] = useState(false);
+  const [tourError, setTourError] = useState(null);
+
+  // README fetched once at explorer level so both Overview and Tour can use it
+  const [readme, setReadme] = useState(undefined);
+  useEffect(() => {
+    if (!branch?.commitSha) return;
+    setReadme(undefined);
+    const ac = new AbortController();
+    getReadme(owner, name, branch.commitSha, { signal: ac.signal }).then(setReadme).catch(() => setReadme(null));
+    return () => ac.abort();
+  }, [owner, name, branch?.commitSha]);
+
+  // reset per repo / branch
+  useEffect(() => {
+    setExpanded(new Set());
+    setQuery('');
+    setSaved(null);
+    setTour(null);
+    setTourIndex(0);
+    setTourError(null);
+    setAskOpen(false);
+  }, [owner, name, ref]);
 
   // deep link: open the folders above the selected path
   useEffect(() => {
@@ -76,10 +107,52 @@ export default function Explorer({ owner, name, demo = false }) {
     if (opening) loadDir(node);
   }, [expanded, loadDir]);
 
+  const repoPaths = useMemo(() => (tree ? allFilePaths(tree) : []), [tree]);
+
   const rows = useMemo(() => {
     if (!tree) return [];
     return deferredQuery.trim() ? searchPaths(tree, deferredQuery) : flatten(tree, expanded);
   }, [tree, expanded, deferredQuery]);
+
+  async function startTour() {
+    if (!tree || !repo || !branch) return;
+    if (tour?.stops?.length) {
+      setTourIndex(0);
+      go(tour.stops[0].path);
+      return;
+    }
+    setTourLoading(true);
+    setTourError(null);
+    try {
+      let result;
+      if (demo) {
+        result = await demoGenerateTour({ repo, paths: repoPaths });
+      } else {
+        const present = MANIFESTS.filter((m) => tree.nodes.get(m)?.type === 'file');
+        const manifests = {};
+        await Promise.all(present.map(async (m) => {
+          const res = await getFileText(owner, name, branch.commitSha, m, { size: tree.nodes.get(m).size, isPrivate: repo.private }).catch(() => null);
+          if (res?.text) manifests[m] = res.text.slice(0, 3000);
+        }));
+        const context = buildSummaryContext({ repo, languages, readme, paths: repoPaths, manifests });
+        result = await generateTour({ owner, name, commitSha: branch.commitSha, context });
+      }
+      setTour(result);
+      setTourIndex(0);
+      if (result.stops?.[0]?.path) go(result.stops[0].path);
+    } catch (e) {
+      setTourError(e);
+    } finally {
+      setTourLoading(false);
+    }
+  }
+
+  function jumpTour(nextIdx) {
+    if (!tour?.stops?.length) return;
+    const clamped = Math.max(0, Math.min(tour.stops.length - 1, nextIdx));
+    setTourIndex(clamped);
+    go(tour.stops[clamped].path);
+  }
 
   if (status === 'loading' && !repo) return <FullPageSpinner label={`Scanning ${owner}/${name}…`} />;
   if (status === 'error') {
@@ -99,11 +172,20 @@ export default function Explorer({ owner, name, demo = false }) {
   if (!tree) return <FullPageSpinner />;
 
   const selectedNode = path ? tree.nodes.get(path) : null;
+  const canUseAI = Boolean(demo || user);
 
   return (
     <div className="explorer">
       <div className="ex-top">
         <div className="ex-id">
+          <button
+            className="btn sm ex-collapse-btn"
+            onClick={() => setSideCollapsed((c) => !c)}
+            aria-label={sideCollapsed ? 'Show sidebar' : 'Hide sidebar'}
+            title={sideCollapsed ? 'Show file tree' : 'Hide file tree'}
+          >
+            {sideCollapsed ? '☰' : '◧'}
+          </button>
           <p className="repochip mono">
             {demo && <span className="demo-pill">demo</span>}
             <a href={repo.html_url} target="_blank" rel="noreferrer">{repo.full_name}</a>
@@ -111,19 +193,55 @@ export default function Explorer({ owner, name, demo = false }) {
           </p>
           <BranchPicker owner={owner} name={name} current={branch.name} onPick={(b) => setParams(b === repo.default_branch ? {} : { ref: b })} />
         </div>
+
         <dl className="ex-stats mono">
           <div><dt>Files</dt><dd>{lazy ? `${num(tree.nodes.size)}+` : num(tree.fileCount)}</dd></div>
           <div><dt>Stars</dt><dd>{num(repo.stargazers_count)}</dd></div>
           <div><dt>Last commit</dt><dd>{ago(branch.date)}</dd></div>
         </dl>
+
         <div className="ex-acts">
-          {saved === 'saved' && <span className="mono muted">In your library ✓</span>}
+          {canUseAI && (
+            <button
+              className={`btn sm ${tour ? 'main' : 'ai-btn'}`}
+              onClick={startTour}
+              disabled={tourLoading}
+            >
+              {tourLoading ? 'Building tour…' : tour ? '▸ Guided tour' : '▸ Tour'}
+            </button>
+          )}
+          {saved === 'saved' && <span className="mono muted ex-saved">In library ✓</span>}
           <button className="btn sm ex-files-btn" onClick={() => setSideOpen((o) => !o)} aria-expanded={sideOpen}>Files</button>
         </div>
       </div>
 
-      <div className="ex-body">
+      {tourError && (
+        <div className="tour-err mono">
+          <span>{friendly(tourError)}</span>
+          <button className="btn sm" onClick={() => setTourError(null)}>Dismiss</button>
+        </div>
+      )}
+
+      {tour && (
+        <GuidedTour
+          tour={tour}
+          index={tourIndex}
+          onJump={jumpTour}
+          onClose={() => setTour(null)}
+          onAskFile={selectedNode?.type === 'file' ? () => setAskOpen(true) : undefined}
+        />
+      )}
+
+      <div className={`ex-body ${sideCollapsed ? 'collapsed' : ''}`}>
         <aside className={`ex-side ${sideOpen ? 'open' : ''}`} aria-label="Repository files">
+          <div className="ex-side-head">
+            <button
+              className={`ov-nav-btn mono ${!path ? 'sel' : ''}`}
+              onClick={() => go(null)}
+            >
+              <span>◈ Overview & AI</span>
+            </button>
+          </div>
           <div className="ex-search">
             <input
               type="search"
@@ -148,7 +266,18 @@ export default function Explorer({ owner, name, demo = false }) {
 
         <div className="ex-main">
           {selectedNode?.type === 'file' && (
-            <FileViewer owner={owner} name={name} repo={repo} branch={branch} node={selectedNode} onNavigate={go} />
+            <FileViewer
+              owner={owner}
+              name={name}
+              repo={repo}
+              branch={branch}
+              node={selectedNode}
+              onNavigate={go}
+              repoPaths={repoPaths}
+              demo={demo}
+              askOpen={askOpen}
+              setAskOpen={setAskOpen}
+            />
           )}
           {selectedNode?.type === 'dir' && (
             <DirView tree={tree} node={selectedNode} name={name} onNavigate={go} loading={loadingDirs.has(selectedNode.path)} />
@@ -157,7 +286,19 @@ export default function Explorer({ owner, name, demo = false }) {
             <EmptyState title="That path isn't in this branch" action={<button className="btn" onClick={() => go(null)}>Back to overview</button>} />
           )}
           {!path && (
-            <Overview owner={owner} name={name} repo={repo} branch={branch} tree={tree} languages={languages} demo={demo} />
+            <Overview
+              owner={owner}
+              name={name}
+              repo={repo}
+              branch={branch}
+              tree={tree}
+              languages={languages}
+              readme={readme}
+              demo={demo}
+              onNavigate={go}
+              onStartTour={startTour}
+              tourLoading={tourLoading}
+            />
           )}
         </div>
       </div>
@@ -215,13 +356,13 @@ function DirView({ tree, node, name, onNavigate, loading }) {
   );
 }
 
-function Overview({ owner, name, repo, branch, tree, languages, demo }) {
-  const [readme, setReadme] = useState(undefined);
-  useEffect(() => {
-    const ac = new AbortController();
-    getReadme(owner, name, branch.commitSha, { signal: ac.signal }).then(setReadme).catch(() => setReadme(null));
-    return () => ac.abort();
-  }, [owner, name, branch.commitSha]);
+function Overview({ owner, name, repo, branch, tree, languages, readme, demo, onNavigate, onStartTour, tourLoading }) {
+  const [rawMode, setRawMode] = useState(false);
+  const readmeHtml = useMemo(() => {
+    if (!readme || rawMode) return '';
+    const trimmed = readme.length > 80000 ? `${readme.slice(0, 80000)}\n\n…` : readme;
+    return renderMarkdown(trimmed, { owner, name, ref: branch.commitSha });
+  }, [readme, rawMode, owner, name, branch.commitSha]);
 
   return (
     <div className="overview">
@@ -231,16 +372,41 @@ function Overview({ owner, name, repo, branch, tree, languages, demo }) {
         <LanguageBar languages={languages} />
       </header>
 
-      <RepoSummary owner={owner} name={name} repo={repo} branch={branch} tree={tree} languages={languages} readme={readme} demo={demo} />
+      <RepoSummary
+        owner={owner}
+        name={name}
+        repo={repo}
+        branch={branch}
+        tree={tree}
+        languages={languages}
+        readme={readme}
+        demo={demo}
+        onNavigate={onNavigate}
+        onStartTour={onStartTour}
+        tourLoading={tourLoading}
+      />
 
       <section className="readme" aria-label="README">
         <div className="viewer-bar">
-          <span className="mono">README</span>
-          <a className="btn sm" href={githubUrl(owner, name, branch.name)} target="_blank" rel="noreferrer">GitHub ↗</a>
+          <span className="mono">README.md</span>
+          <div className="viewer-acts">
+            {readme && (
+              <div className="seg" role="group" aria-label="README mode">
+                <button className={!rawMode ? 'act' : ''} onClick={() => setRawMode(false)}>Rendered</button>
+                <button className={rawMode ? 'act' : ''} onClick={() => setRawMode(true)}>Raw</button>
+              </div>
+            )}
+            <a className="btn sm" href={githubUrl(owner, name, branch.name)} target="_blank" rel="noreferrer">GitHub ↗</a>
+          </div>
         </div>
         {readme === undefined && <div className="viewer-pad"><Spinner label="Loading README…" /></div>}
         {readme === null && <p className="viewer-pad muted">This repo has no README.</p>}
-        {readme && <pre className="readme-text">{readme.length > 60000 ? `${readme.slice(0, 60000)}\n\n…` : readme}</pre>}
+        {readme && !rawMode && (
+          <article className="md-body" dangerouslySetInnerHTML={{ __html: readmeHtml }} />
+        )}
+        {readme && rawMode && (
+          <pre className="readme-text">{readme.length > 60000 ? `${readme.slice(0, 60000)}\n\n…` : readme}</pre>
+        )}
       </section>
     </div>
   );
