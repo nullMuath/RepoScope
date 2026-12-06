@@ -69,6 +69,51 @@ export function mountLanding(root) {
       });
     };
   }
+  /** Obsidian-style graph physics: nodes repel, links act as springs, a faint pull keeps the
+   *  composition, and everything drifts to rest. Dragging pins one node; its neighbours follow
+   *  through the springs and wobble back when it's released.
+   *  items: {x,y,on?,fixed?}  links: {a,b,len,on?}  o.tick runs after each step */
+  function physics(items, links, o) {
+    const { rep = 2600, k = .045, damp = .74, home = .008, box = [30, 770, 30, 540], tick } = o;
+    let raf = 0, live = false;
+    items.forEach((n) => { n.hx = n.x; n.hy = n.y; n.vx = n.vy = 0; });
+    const run = () => {
+      const A = items.filter((n) => n.on !== false);
+      for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) {
+        const a = A[i], b = A[j], dx = a.x - b.x, dy = a.y - b.y, d2 = Math.max(dx * dx + dy * dy, 400), d = Math.sqrt(d2);
+        if (d > 280) continue;
+        const f = rep / d2 / d; a.vx += dx * f; a.vy += dy * f; b.vx -= dx * f; b.vy -= dy * f;
+      }
+      links.forEach((l) => {
+        if (l.on === false || l.a.on === false || l.b.on === false) return;
+        const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y, d = Math.hypot(dx, dy) || 1, f = k * (d - l.len) / d;
+        l.a.vx += dx * f; l.a.vy += dy * f; l.b.vx -= dx * f; l.b.vy -= dy * f;
+      });
+      let e = 0;
+      A.forEach((n) => {
+        if (n.fixed) { n.vx = n.vy = 0; return; }
+        n.vx += (n.hx - n.x) * home; n.vy += (n.hy - n.y) * home;
+        n.vx = Math.max(-7, Math.min(7, n.vx * damp)); n.vy = Math.max(-7, Math.min(7, n.vy * damp));
+        n.x = Math.max(box[0], Math.min(box[1], n.x + n.vx)); n.y = Math.max(box[2], Math.min(box[3], n.y + n.vy));
+        e += n.vx * n.vx + n.vy * n.vy;
+      });
+      return e;
+    };
+    const step = () => {
+      const e = run(); tick();
+      if (e < .01 && !items.some((n) => n.fixed)) { live = false; return; }
+      raf = requestAnimationFrame(step);
+    };
+    return {
+      wake() { if (!live) { live = true; raf = requestAnimationFrame(step); } },
+      // pin n under the pointer
+      hold(n, x, y) { n.fixed = true; n.x = Math.max(box[0], Math.min(box[1], x)); n.y = Math.max(box[2], Math.min(box[3], y)); this.wake(); },
+      drop(n) { n.fixed = false; this.wake(); },
+      // settle the layout up front, without animating it
+      settle(n = 300, draw = true) { for (let i = 0; i < n; i++) run(); if (draw) tick(); },
+      stop() { cancelAnimationFrame(raf); live = false; },
+    };
+  }
   // a hand-drawn arrow: a gentle curve plus an open head
   function arrow(x1, y1, x2, y2, bendMax = 26) {
     const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, bend = Math.min(bendMax, len * .22), cx = (x1 + x2) / 2 - dy / len * bend, cy = (y1 + y2) / 2 + dx / len * bend, a = Math.atan2(y2 - cy, x2 - cx), h = Math.min(13, len * .3);
@@ -98,28 +143,24 @@ export function mountLanding(root) {
       { n: 'src/data', x: 530, y: 290, c: 'f', f: ['api.js', 'supabase.js', 'useUser.js', '.env', 'cache.js'] },
       { n: 'src/ui', x: 535, y: 525, c: 'm', f: ['Button.jsx', 'Navbar.jsx', 'Modal.jsx'] },
       { n: 'scripts', x: 265, y: 525, c: 'n', f: ['seed.js', 'build.sh', 'migrate.sh'] }];
-    const clamp = (v) => Math.max(70, Math.min(730, v));
     const place = (n) => { n.g.setAttribute('transform', `translate(${n.x},${n.y})`); };
     const drawEdges = () => edges.forEach((e) => { e.l.setAttribute('x1', e.a.x); e.l.setAttribute('y1', e.a.y); e.l.setAttribute('x2', e.b.x); e.l.setAttribute('y2', e.b.y); });
     const arr = $('#scopeArr'); let envN = null;
     // the annotation always points at .env, wherever it has been dragged
     const drawArr = () => { if (envN) arr.setAttribute('d', arrow(600, 112, envN.x + 10, envN.y - 14, 34)); };
-    const bind = draggable(svg, (n, x, y) => {
-      const dx = clamp(x) - n.x, dy = clamp(y) - n.y;
-      [n, ...n.kids].forEach((k) => { k.x += dx; k.y += dy; place(k); });
-      drawEdges(); drawArr();
-    });
+    const bind = draggable(svg, (n, x, y) => sim.hold(n, x, y), (n) => sim.drop(n));
     const node = (x, y, r, cls, label, info, isDir) => {
       const g = mk('g', { class: 'snode', tabindex: 0, role: 'button', 'aria-label': info }, G);
       isDir ? mk('rect', { x: -r, y: -r, width: r * 2, height: r * 2, rx: 3, class: 'sn ' + cls }, g) : mk('circle', { r, class: 'sn ' + cls }, g);
       mk('text', { y: r + 16, class: 'slab', 'text-anchor': 'middle' }, g).textContent = label;
-      const n = { g, x, y, info, nb: new Set(), kids: [] }; all.push(n); place(n);
+      const n = { g, x, y, r, info, nb: new Set(), kids: [] }; all.push(n); place(n);
       g.onclick = (e) => { e.stopPropagation(); if (!n.dragged) sel(n); n.dragged = false; };
       g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sel(n); } };
       bind(n, g);
       return n;
     };
-    const link = (a, b) => { const l = mk('line', { class: 'sedge' }); G.insertBefore(l, G.firstChild); a.nb.add(b); b.nb.add(a); edges.push({ l, a, b }); };
+    const link = (a, b) => { const l = mk('line', { class: 'sedge' }); G.insertBefore(l, G.firstChild); a.nb.add(b); b.nb.add(a); edges.push({ l, a, b, len: a.r + b.r + (a === rootN0() ? 120 : 62) }); };
+    const rootN0 = () => all[0];
     const rootN = node(400, 400, 16, 'm', 'root', 'root · 4 folders', true);
     fol.forEach((d) => {
       const dir = node(d.x, d.y, 10 + d.f.length * 2.4, d.c, d.n, d.n + ' · ' + d.f.length + ' files', true);
@@ -133,6 +174,9 @@ export function mountLanding(root) {
       });
     });
     drawEdges(); drawArr();
+    const sim = physics(all, edges, { rep: 1800, k: .08, home: .006, box: [60, 740, 60, 740], tick: () => { all.forEach(place); drawEdges(); drawArr(); } });
+    sim.settle();
+    cleanups.push(sim.stop);
     function sel(s) {
       all.forEach((n) => { n.g.style.opacity = !s || n === s || s.nb.has(n) ? 1 : .15; });
       edges.forEach((e) => { e.l.style.opacity = !s || e.a === s || e.b === s ? 1 : .12; });
@@ -205,14 +249,13 @@ export function mountLanding(root) {
       l.el.setAttribute('x2', l.t.x - dx / len * (l.t.r + 4)); l.el.setAttribute('y2', l.t.y - dy / len * (l.t.r + 4));
     });
   }
-  let raf = 0;
-  const bindDrag = draggable($('#g'), (n, x, y) => {
-    n.x = Math.max(24, Math.min(776, x)); n.y = Math.max(24, Math.min(536, y));
-    n.g.setAttribute('transform', `translate(${n.x},${n.y})`);
-    layEdges();
-    cancelAnimationFrame(raf); raf = requestAnimationFrame(() => pointAt(pointed, true));
+  const bindDrag = draggable($('#g'), (n, x, y) => gsim.hold(n, x, y), (n) => gsim.drop(n));
+  const gsim = physics(N, L.map((l) => { l.a = l.s; l.b = l.t; l.len = 56 + l.s.r + l.t.r; return l; }), {
+    rep: 1300, k: .08, home: .012, box: [24, 776, 24, 536],
+    tick: () => { N.forEach((n) => n.g.setAttribute('transform', `translate(${n.x},${n.y})`)); layEdges(); pointAt(pointed, true); },
   });
-  cleanups.push(() => cancelAnimationFrame(raf));
+  cleanups.push(gsim.stop);
+  gsim.settle(300, false); // nodes aren't drawn yet; they're created at these positions
   N.forEach((n) => {
     const g = mk('g', { class: 'node', transform: `translate(${n.x},${n.y})`, tabindex: 0, role: 'button', 'aria-label': n.name, style: `--c:${C[n.grp]}` }, nodeG);
     mk('circle', { class: 'halo', r: n.r + 7 }, g);
@@ -282,7 +325,7 @@ export function mountLanding(root) {
       const v = vis(n); n.g.style.display = v ? '' : 'none';
       n.g.classList.toggle('dead', !!isDead(n)); n.g.classList.toggle('risky', !!n.risky); n.g.classList.toggle('sel', sel === n.id);
       n.g.classList.toggle('hot', T < TOTAL && n.born > T - 5 && n.born <= T && !isDead(n)); n.g.classList.toggle('dim', !!keep && !keep.has(n.id));
-      if (v && !prevVis.has(n.id) && !reduce) n.inner.animate([{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(1.15)', opacity: 1 }, { transform: 'scale(1)' }], { duration: 480, easing: 'ease-out' });
+      if (v && !prevVis.has(n.id) && !reduce) n.inner.animate([{ transform: 'scale(.5)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 320, easing: 'ease-out' });
     });
     prevVis = cur;
     const pair = new Set();
@@ -325,7 +368,7 @@ export function mountLanding(root) {
 
   function choose(id) { ask = null; sel = id === sel ? null : id; noteI = -1; if (sel && !vis(by[sel])) T = TOTAL; render(); }
   function playStop() { clearInterval(playing); playing = null; }
-  function startPlay(from) { playStop(); if (from) T = from; playing = setInterval(() => { T++; if (T >= TOTAL) { T = TOTAL; playStop(); } ask = null; render(); }, 90); render(); }
+  function startPlay(from) { playStop(); if (from) T = from; playing = setInterval(() => { T++; if (T >= TOTAL) { T = TOTAL; playStop(); } ask = null; render(); }, 260); render(); }
   $('#play').onclick = () => { touched = true; if (playing) { playStop(); render(); } else startPlay(T >= TOTAL ? 1 : T); };
   $('#range').oninput = (e) => { touched = true; playStop(); ask = null; sel = null; T = +e.target.value; render(); };
   $$('.asks [data-q]').forEach((b) => {
