@@ -36,7 +36,6 @@ code { font: 400 .9em var(--mono); background: var(--wash); padding: 1px 5px }
 .umenu-pop a:hover, .umenu-pop button:hover { background: var(--wash) }
 .umenu-who { padding: 6px 10px 8px; color: var(--t3); border-bottom: 1px solid var(--line); margin-bottom: 4px }
 
-.rate-banner { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 40; max-width: calc(100vw - 32px); padding: 8px 16px; font-size: 12px; border-radius: 999px; background: #1c1708; border: 1px solid rgb(255 198 92 / .45); color: var(--warn); box-shadow: 0 8px 24px rgb(0 0 0 / .5) }
 
 /* ---------- footer (shared with the landing) ---------- */
 .site-footer { border-top: 1px solid var(--line); padding: 56px 20px 20px; overflow: hidden }

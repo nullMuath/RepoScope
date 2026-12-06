@@ -3,7 +3,6 @@ import { useAuth } from '../../hooks/useAuth';
 import RepoLink from './RepoLink';
 import UserMenu from './UserMenu';
 import SiteFooter from './SiteFooter';
-import RateLimitBanner from '../repo/RateLimitBanner';
 
 /** Header + page + footer for every page except the landing and login. */
 export default function AppShell() {
@@ -36,7 +35,6 @@ export default function AppShell() {
         </nav>
         <div className="acts"><UserMenu /></div>
       </header>
-      <RateLimitBanner />
       <main id="top" className="shell-main">
         <Outlet />
       </main>
