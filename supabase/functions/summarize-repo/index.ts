@@ -92,6 +92,37 @@ Return ONLY valid JSON matching this exact shape (no markdown fences):
 Every path MUST appear verbatim in the file paths list above. Never invent paths.`;
 }
 
+function buildFlowPrompt(
+  owner: string,
+  name: string,
+  question: string,
+  candidates: Array<{ path: string; snippets: string[]; imports: string[] }>,
+) {
+  const files = candidates.map((c) =>
+    `FILE ${c.path}
+  imports: ${c.imports.join(', ') || '(none among candidates)'}
+${c.snippets.map((l) => `  > ${l}`).join('
+')}`).join('
+
+');
+  return `You are RepoScope. A developer asks about the GitHub repo ${owner}/${name}:
+"${question}"
+
+Below are the files most likely involved, with the lines that matched and which of the other candidates each one imports.
+
+${files}
+
+Trace the answer as an ORDERED flow of 3 to 7 files: start where the thing originates or is configured, follow it through the logic, and end where it is shown or used.
+Use ONLY files from the list above. Never invent paths.
+Return ONLY valid JSON (no markdown fences):
+{
+  "answer": "One or two plain-English sentences that answer the question.",
+  "stops": [
+    { "path": "exact/path/from/list", "title": "Short 2-4 word title", "role": "1-2 word badge like Config, Data, State, Logic, UI", "explanation": "1-2 short sentences about what this file does for THIS question." }
+  ]
+}`;
+}
+
 function buildAskFilePrompt(
   owner: string,
   name: string,
@@ -120,6 +151,8 @@ Rules:
 - Answer clearly and concisely in plain English (under 180 words unless the user asks for deep detail).
 - Focus on what this file's job is, how it works, and how it fits into the rest of the repo.
 - Whenever you mention another file from the repo list above, wrap its exact path in double brackets like [[src/App.jsx]] so the UI can make it clickable.
+- The file contents are numbered ("12| code"). When you point at code in the current file, cite the exact lines like [[PATH:START-END]] (for example [[src/App.jsx:12-18]], using the current file's path) so the UI can jump to and highlight them.
+- If the user selected specific lines, explain that selection first.
 - Refer to specific function/component names from the file when helpful. Do not guess things not in the file.`;
 }
 
@@ -241,7 +274,7 @@ Deno.serve(async (req) => {
   if (mode === 'ask-file') {
     const path = clip(body?.path, 300);
     const content = clip(body?.content, 18000);
-    const question = clip(body?.question, 500).trim();
+    const question = clip(body?.question, 1400).trim();
     if (!path || !question) return json({ error: 'Pick a file and ask a question.' }, 400);
 
     const limited = await checkLimit();
@@ -257,6 +290,37 @@ Deno.serve(async (req) => {
     if (!answer) return json({ error: 'The AI is resting. Try again in a bit.' }, 502);
 
     return json({ answer });
+  }
+
+  /* ---------- MODE 4: ASK THE WHOLE REPO (ordered flow of files) ---------- */
+  if (mode === 'ask-repo') {
+    const question = clip(body?.question, 300).trim();
+    const candidates = (Array.isArray(body?.candidates) ? body.candidates : []).slice(0, 10).map((c: any) => ({
+      path: clip(c?.path, 200),
+      snippets: (Array.isArray(c?.snippets) ? c.snippets : []).slice(0, 3).map((l: unknown) => clip(l, 160)),
+      imports: (Array.isArray(c?.imports) ? c.imports : []).slice(0, 8).map((p: unknown) => clip(p, 200)),
+    })).filter((c: any) => c.path);
+    if (!question || !candidates.length) return json({ error: 'Ask a question about the repo.' }, 400);
+
+    const limited = await checkLimit();
+    if (limited) return json({ error: limited }, 429);
+
+    await admin.from('ai_usage').insert({ user_id: user.id, kind: 'ask_repo' });
+    const text = await callGemini(key, buildFlowPrompt(owner, name, question, candidates), 1000, true);
+    if (!text) return json({ error: 'The AI is resting. Try again in a bit.' }, 502);
+
+    try {
+      const parsed = extractJson(text);
+      const valid = new Set(candidates.map((c: any) => c.path));
+      const stops = (Array.isArray(parsed.stops) ? parsed.stops : [])
+        .filter((s: any) => s && typeof s.path === 'string' && valid.has(s.path))
+        .slice(0, 7)
+        .map((s: any) => ({ path: s.path, title: clip(s.title, 40), role: clip(s.role, 16), explanation: clip(s.explanation, 280) }));
+      if (!stops.length) return json({ error: 'Could not map that question to files in this repo.' }, 502);
+      return json({ intro: clip(parsed.answer, 320), stops });
+    } catch {
+      return json({ error: 'The AI returned an unexpected format. Try again.' }, 502);
+    }
   }
 
   return json({ error: 'Unknown mode' }, 400);

@@ -63,18 +63,26 @@ export async function generateTour({ owner, name, commitSha, context }) {
 }
 
 /** Ask a question about one open file. Returns { answer }. */
-export async function askAboutFile({ owner, name, commitSha, path, content, question, repoPaths, history }) {
+export async function askAboutFile({ owner, name, commitSha, path, content, question, repoPaths, history, selection }) {
+  // number the lines so the model can point at exact places ([[path:12-18]])
+  const numbered = (content || '').split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n');
+  const q = selection ? `The user selected lines ${selection.start}-${selection.end}:\n${(selection.text || '').slice(0, 600)}\n\nTheir question: ${question}` : question;
   return invokeAI({
     mode: 'ask-file',
     owner,
     name,
     commitSha,
     path,
-    content: (content || '').slice(0, 18000),
-    question,
+    content: numbered.slice(0, 18000),
+    question: q.slice(0, 1400),
     repoPaths: (repoPaths || []).slice(0, 250),
     history: (history || []).slice(-6),
   });
+}
+
+/** Ask the whole repo a question. Returns { intro, stops: [{ path, title, role, explanation }] } in reading order. */
+export async function askRepoFlow({ owner, name, commitSha, question, candidates }) {
+  return invokeAI({ mode: 'ask-repo', owner, name, commitSha, question: (question || '').slice(0, 300), candidates: (candidates || []).slice(0, 10) });
 }
 
 /* ==========================================================================
@@ -187,8 +195,26 @@ export async function demoGenerateTour({ repo, paths }) {
 }
 
 /** Lightweight static code inspection for /demo so clicking any file + asking AI feels genuinely useful. */
-export async function demoAskAboutFile({ path, content, question, repoPaths }) {
+export async function demoAskAboutFile({ path, content, question, repoPaths, selection }) {
   await wait(450);
+  if (selection?.text) {
+    const snip = selection.text;
+    const fileName = path.split('/').pop();
+    const kws = new Set(['if', 'for', 'while', 'switch', 'return', 'function', 'catch', 'import', 'export', 'typeof', 'await']);
+    const calls = [...new Set([...snip.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]).filter((c) => !kws.has(c)))].slice(0, 4);
+    const decls = [...new Set([...snip.matchAll(/(?:const|let|var|function|class|type|interface)\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]))].slice(0, 4);
+    let kind = 'a block of logic';
+    if (/<[A-Za-z][^>]*>|return\s*\(/.test(snip)) kind = 'markup that renders part of the UI';
+    else if (/fetch\(|axios|\.from\(|\.get\(|\.post\(/.test(snip)) kind = 'a call out to an API or database';
+    else if (/import|export/.test(snip)) kind = 'imports or exports that wire this file to others';
+    else if (/if|else|switch|\?.+:/.test(snip)) kind = 'conditional logic that picks between paths';
+    else if (/\.map\(|\.filter\(|\.reduce\(|for|while/.test(snip)) kind = 'a loop or transform over a list';
+    const bits = [`[[${path}:${selection.start}-${selection.end}]] in \`${fileName}\` is ${kind}.`];
+    if (decls.length) bits.push(`It declares ${decls.map((d) => `\`${d}\``).join(', ')}.`);
+    if (calls.length) bits.push(`It calls ${calls.map((c) => `\`${c}()\``).join(', ')}.`);
+    bits.push('(Demo preview: sign in for a full AI explanation of any selection.)');
+    return { answer: bits.join(' ') };
+  }
   const text = content || '';
   const lines = text.split('\n');
   const q = question.toLowerCase();
