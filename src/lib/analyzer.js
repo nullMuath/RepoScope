@@ -203,6 +203,8 @@ export async function analyzeRepoGraph({ owner, name, repo, branch, tree, onProg
     const isDead = fanIn === 0 && !isEntry && !isTest && !isConfig;
     const text = contents.get(path) || '';
     const lines = text ? text.split('\n').length : 0;
+    // lowercase identifiers/words in the file, so 'Ask the repo' can find what a question is about
+    const terms = new Set(text && text.length < 250000 ? (text.toLowerCase().match(/[a-z_][a-z0-9_]{2,}/g) || []).slice(0, 4000) : []);
     return {
       id: path,
       path,
@@ -217,6 +219,7 @@ export async function analyzeRepoGraph({ owner, name, repo, branch, tree, onProg
       isConfig,
       isDead,
       lines,
+      terms,
     };
   });
 
