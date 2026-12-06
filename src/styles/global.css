@@ -1,0 +1,58 @@
+/* Base styles shared by every page. Page-specific styles live in landing.css / app.css / legal.css. */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0 }
+html { scroll-behavior: smooth }
+body { background: var(--void); color: #fff; font: 500 16px/1.5 var(--sans); overflow-x: hidden; -webkit-font-smoothing: antialiased }
+/* film grain over everything */
+body::before { content: ""; position: fixed; inset: 0; z-index: 100; pointer-events: none; background: var(--noise); opacity: .1 }
+a { color: inherit; text-decoration: none }
+button, input, textarea, select { font-family: inherit }
+:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
+::selection { background: var(--violet); color: #fff }
+
+.mono { font: 300 12px/16px var(--mono); font-variant-numeric: tabular-nums }
+.hand { font-family: var(--hand); font-weight: 600; color: var(--note) }
+.grain { position: relative; isolation: isolate }
+.grain::after { content: ""; position: absolute; inset: 0; background: var(--noise); opacity: .16; mix-blend-mode: overlay; pointer-events: none; z-index: -1 }
+.v { writing-mode: vertical-rl; rotate: 180deg; white-space: nowrap }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
+
+/* buttons */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line); background: none; color: #fff; font: 500 14px var(--sans); cursor: pointer; white-space: nowrap; transition: background .2s, color .2s, border-color .2s }
+.btn:hover { border-color: #fff }
+.btn.main { background: #fff; color: var(--void); height: 52px; padding: 0 26px; border-color: #fff }
+.btn.main:hover { background: var(--mint) }
+.btn.sm { height: 30px; padding: 0 12px; font-size: 13px }
+.btn:disabled { opacity: .5; cursor: not-allowed }
+.btn.danger:hover { border-color: var(--risk); color: var(--risk) }
+
+.chip { font: 400 11px var(--mono); background: none; color: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; cursor: pointer }
+.chip:hover { border-color: #fff }
+
+/* the signature tilted tag */
+.tag { display: inline-block; padding: 4px 14px; rotate: -4deg; align-self: flex-start; font-size: 20px; background: linear-gradient(100deg, var(--deep), var(--violet) 60%, #9b6bff) }
+
+/* status flags */
+.flag { padding: 9px 11px; font-size: 13px; line-height: 1.4; border: 1px solid }
+.flag.r { color: #ffc2ca; border-color: rgb(255 122 138 / .5); background: rgb(255 122 138 / .08) }
+.flag.d { color: #d3d0e6; border-color: rgb(154 151 176 / .5); background: rgb(154 151 176 / .08) }
+.flag.o { color: #a8f1d2; border-color: rgb(77 227 161 / .45); background: rgb(77 227 161 / .06) }
+
+.arr { fill: none; stroke: var(--note); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round }
+.arr.b { opacity: .5; stroke-width: 1.6 }
+
+/* logo */
+.logo { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -.02em }
+.logo i { width: 14px; height: 14px; background: linear-gradient(135deg, var(--sky), var(--violet)); rotate: 45deg }
+
+/* spinner */
+.spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: #fff; animation: spin .8s linear infinite; flex: none }
+
+@keyframes spin { to { rotate: 360deg } }
+@keyframes slide { to { translate: -50% 0 } }
+@keyframes breathe { to { transform: scale(1.035) } }
+@keyframes pulse { 50% { opacity: .45 } }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto }
+  *, *::before, *::after { animation: none !important; transition: none !important }
+}

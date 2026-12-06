@@ -1,0 +1,33 @@
+/* Design tokens, taken from the landing page.
+   Every page uses these. Change a colour here, not in a component. */
+:root {
+  --void: #06050d;
+  --ink: #0d0b1a;
+  --violet: #5b3df0;
+  --deep: #3a22b8;
+  --sky: #7fb4ff;
+  --mint: #d9f7ee;
+  --olive: #6f9a14;
+  --amber: #ffb347;
+  --peri: #7c8cff;
+  --lilac: #c79bff;
+  --ok: #4de3a1;
+  --warn: #ffc65c;
+  --risk: #ff7a8a;
+  --note: #ffe3a8;
+
+  --t2: rgb(255 255 255 / .74);
+  --t3: rgb(255 255 255 / .6);
+  --line: rgb(255 255 255 / .16);
+  --wash: rgb(255 255 255 / .08);
+  --panel: rgb(13 11 26 / .8);
+
+  --sans: "Inter Tight", "Helvetica Neue", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+  --hand: "Caveat", "Segoe Print", "Bradley Hand", cursive;
+
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --header-h: 56px;
+
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .8 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
