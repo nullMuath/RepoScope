@@ -272,6 +272,7 @@ export function mountLanding(root) {
   cleanups.push(() => { edgeG.textContent = ''; nodeG.textContent = ''; arrowG.textContent = ''; });
 
   let T = TOTAL, sel = null, ask = null, noteI = -1, playing = null, touched = false, prevVis = new Set(N.map((n) => n.id));
+  let tab = 'graph';
   const isDead = (n) => n.died && T >= n.died, vis = (n) => n.born <= T;
 
   const fo = $('#g foreignObject');
@@ -342,7 +343,7 @@ export function mountLanding(root) {
     $('#play').textContent = playing ? '❚❚' : '▶'; $('#play').setAttribute('aria-label', playing ? 'Pause' : 'Play history');
     const dm = $('#dragme'); dm.hidden = touched || !!playing; dm.style.left = ((T - 1) / (TOTAL - 1) * 100) + '%'; dm.style.translate = T > TOTAL * .8 ? '-75% 0' : '-30px 0';
     if (!ask) { let i = 0; NOTES.forEach((n, k) => { if (n[0] <= T) i = k; }); if (i !== noteI || gnote.textContent === '') { noteI = i; setNote(NOTES[i][1], NOTES[i][2]); } }
-    renderPanel();
+    renderPanel(); renderWb();
   }
 
   function renderPanel() {
@@ -366,6 +367,60 @@ export function mountLanding(root) {
     <p class="mono" style="color:var(--t3)">Click a file to see what it does, what uses it, and whether it should exist.</p>`;
   }
 
+
+  /* ---------- workbench: file tree + Overview / Graph / Code tabs ---------- */
+  const TREE = [['src', ['main.jsx', 'App.jsx', 'index.css']], ['src/pages', ['Home.jsx', 'Login.jsx', 'Dashboard.jsx', 'Settings.jsx', 'old_Home.jsx']], ['src/ui', ['Navbar.jsx', 'Button.jsx']],
+    ['src/lib', ['utils.js', 'helpers.js', 'api.js', 'supabase.js', 'useUser.js', 'AuthContext.jsx']], ['/', ['.env', 'passwords.txt', 'final_FINAL_v2.js']]];
+  const pathOf = (id) => { const d = TREE.find(([, fs]) => fs.includes(id))[0]; return d === '/' ? id : d + '/' + id; };
+  const CODE = {
+    'main.jsx': "import { createRoot } from 'react-dom/client';\nimport App from './App';\nimport './index.css';\n\ncreateRoot(document.getElementById('root')).render(<App />);",
+    'App.jsx': "import { Routes, Route } from 'react-router-dom';\nimport Navbar from './ui/Navbar';\nimport Home from './pages/Home';\nimport Login from './pages/Login';\nimport Dashboard from './pages/Dashboard';\n\nexport default function App() {\n  return (\n    <>\n      <Navbar />\n      <Routes>\n        <Route path=\"/\" element={<Home />} />\n        <Route path=\"/login\" element={<Login />} />\n        <Route path=\"/dashboard\" element={<Dashboard />} />\n      </Routes>\n    </>\n  );\n}",
+    'Login.jsx': "import { useAuth } from '../lib/AuthContext';\n\nexport default function Login() {\n  const { login } = useAuth();\n  // TODO: validate this. later.\n  const submit = (e) => {\n    e.preventDefault();\n    login(email, password);\n  };\n  return <form onSubmit={submit}>...</form>;\n}",
+    'Settings.jsx': "import { useUser } from '../lib/useUser';\n\nexport default function Settings() {\n  const user = useUser();\n  // why does this page need the passwords?\n  const saved = fetch('/passwords.txt').then((r) => r.text());\n  return <h1>Settings for {user.name}</h1>;\n}",
+    'supabase.js': "import { createClient } from '@supabase/supabase-js';\n\nexport const supabase = createClient(\n  import.meta.env.VITE_SUPABASE_URL,\n  import.meta.env.VITE_SUPABASE_KEY,\n);",
+    'api.js': "import { supabase } from './supabase';\n\nexport const getUser = (id) => supabase.from('users').select('*').eq('id', id).single();\nexport const getPosts = () => supabase.from('posts').select('*');",
+    'utils.js': "export const fmtDate = (d) => new Date(d).toLocaleDateString();\nexport const daysAgo = (d) => Math.round((Date.now() - +new Date(d)) / 864e5);",
+    '.env': "VITE_SUPABASE_URL=https://example.supabase.co\nVITE_SUPABASE_KEY=sample-key-not-real\nSERVICE_ROLE_KEY=sample-secret-not-real",
+    'passwords.txt': "alice: hunter2\nbob: password123\nadmin: admin\n(sample data, none of this is real)"
+  };
+  const codeOf = (n) => CODE[n.id] || `// ${n.sum}\nexport default function ${n.id.replace(/\W.*$/, '') || 'file'}() {\n  // ...\n}`;
+  const treeEl = $('#tree'), ovEl = $('#paneOverview'), cvEl = $('#paneCode');
+  const curFile = () => (sel && vis(by[sel]) ? sel : (vis(by['App.jsx']) ? 'App.jsx' : 'main.jsx'));
+  function goFile(id, t) { touched = true; playStop(); ask = null; sel = id; noteI = -1; if (t) tab = t; render(); }
+  function renderWb() {
+    const vf = N.filter(vis), dead = vf.filter(isDead).length, risk = vf.filter((n) => n.risky).length, files = vf.length - dead;
+    const imp = L.filter((l) => l.from <= T && (!l.to || T < l.to) && vis(l.s) && vis(l.t)).length;
+    $('#wbStats').textContent = `${files} files · ${imp} imports · ${dead} dead`;
+    $$('[data-tab]').forEach((b) => { const on = b.dataset.tab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    $('#paneGraph').hidden = tab !== 'graph'; ovEl.hidden = tab !== 'overview'; cvEl.hidden = tab !== 'code';
+    // file tree
+    treeEl.innerHTML = '<div class="tsearch mono">Search files…</div>' + TREE.map(([d, fs]) => {
+      const rows = fs.filter((id) => vis(by[id])); if (!rows.length) return '';
+      return `<div class="tdir mono">▾ ${esc(d)}</div>` + rows.map((id) => { const n = by[id];
+        return `<button class="tfile mono ${isDead(n) ? 'd' : ''} ${sel === id ? 'on' : ''}" data-f="${esc(id)}"><i style="background:${n.risky ? C.risk : isDead(n) ? '#9a97b0' : C[n.grp]}"></i>${esc(id)}</button>`; }).join('');
+    }).join('');
+    treeEl.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => goFile(b.dataset.f, tab === 'overview' ? 'code' : tab); });
+    if (tab === 'overview') {
+      const start = ['App.jsx', 'supabase.js', '.env'].filter((id) => vis(by[id]));
+      ovEl.innerHTML = `<div class="ov-hero"><p class="mono k">nullmuath / main</p><h4>totally-secure-app</h4>
+        <p class="ov-desc">${T >= TOTAL ? 'A small web app with a login page and a few secrets it should not have.' : 'Still being built. Drag the slider to the end.'}</p>
+        <div class="ov-chips mono"><span>◆ ${files} files</span><span>⇄ ${imp} imports</span><span>${T >= TOTAL ? 'updated today' : 'commit ' + T + ' of ' + TOTAL}</span></div>
+        <div class="ov-btns"><button class="btn main" data-go="graph">✦ Explore graph</button><button class="btn" data-go="code">Read the code</button></div>
+        <div class="ov-lang"><i></i><i></i><i></i></div><p class="ov-legend mono"><span>JavaScript 78%</span><span>CSS 17%</span><span>Other 5%</span></p></div>
+        ${risk ? `<div class="flag r">${risk} risky file${risk > 1 ? 's' : ''} found. Open the graph and click the red dots.</div>` : '<div class="flag o">No risky files yet. Give it time.</div>'}
+        <p class="k mono">Start here</p><div class="ov-grid">${start.map((id) => `<button class="ov-card" data-f="${esc(id)}"><b class="mono">${esc(id)}</b><span>${esc(by[id].sum)}</span></button>`).join('')}</div>`;
+      ovEl.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { touched = true; tab = b.dataset.go; render(); }; });
+      ovEl.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => goFile(b.dataset.f, 'code'); });
+    }
+    if (tab === 'code') {
+      const n = by[curFile()], lines = codeOf(n).split('\n');
+      const bad = n.risky ? '<span class="tag r">risky</span>' : isDead(n) ? '<span class="tag d">dead</span>' : '<span class="tag o">ok</span>';
+      cvEl.innerHTML = `<div class="cv-head"><span class="mono">${esc(pathOf(n.id))}</span>${bad}</div><p class="cv-sum">${esc(n.sum)}</p>
+        <pre><code>${lines.map((l, i) => `<span class="ln">${i + 1}</span>${esc(l) || ' '}`).join('\n')}</code></pre>`;
+    }
+  }
+  $$('[data-tab]').forEach((b) => { b.onclick = () => { touched = true; tab = b.dataset.tab; render(); }; });
+
   function choose(id) { ask = null; sel = id === sel ? null : id; noteI = -1; if (sel && !vis(by[sel])) T = TOTAL; render(); }
   function playStop() { clearInterval(playing); playing = null; }
   function startPlay(from) { playStop(); if (from) T = from; playing = setInterval(() => { T++; if (T >= TOTAL) { T = TOTAL; playStop(); } ask = null; render(); }, 260); render(); }
@@ -373,7 +428,7 @@ export function mountLanding(root) {
   $('#range').oninput = (e) => { touched = true; playStop(); ask = null; sel = null; T = +e.target.value; render(); };
   $$('.asks [data-q]').forEach((b) => {
     b.onclick = () => {
-      touched = true; playStop(); T = TOTAL; sel = null; ask = { ...ASKS[+b.dataset.q], q: b.textContent }; noteI = -1; render();
+      touched = true; playStop(); T = TOTAL; sel = null; tab = 'graph'; ask = { ...ASKS[+b.dataset.q], q: b.textContent }; noteI = -1; render();
       setNote(ask.note, ask.steps[ask.steps.length - 1][0]);
       $('#stage').scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
     };
