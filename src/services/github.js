@@ -1,17 +1,85 @@
 /**
  * Every GitHub call lives here.
- * - Metadata, branches and trees go through api.github.com (rate limited: 60/hr anonymous, 5000/hr with a token).
- * - File contents come from raw.githubusercontent.com for public repos (not counted against the API limit).
- * - Results are cached in memory, keyed by immutable SHAs where possible, so revisiting a folder or file is free.
+ * - Metadata, branches and trees go through api.github.com (60/hr anonymous, 5000/hr with a token).
+ * - File contents and public READMEs come from raw.githubusercontent.com (not counted against the API limit).
+ * - Results are cached in memory + localStorage with ETag revalidation (304s cost 0 quota) and
+ *   stale-on-rate-limit fallback so revisiting repos never burns quota or breaks.
  */
 import { AppError } from './errors';
 
 const API = 'https://api.github.com';
 const RAW = 'https://raw.githubusercontent.com';
 
+const STORAGE_PREFIX = 'rs_gh_v1:';
+const MUTABLE_TTL_MS = 15 * 60 * 1000;      // 15 min for repo meta, branch head, languages, branches
+const IMMUTABLE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hr for SHA-pinned trees
+const MAX_STORED_CHARS = 450_000;           // skip persisting giant trees (>450 KB) to protect localStorage quota
+
 let token = null;
 /** Set by AuthContext after GitHub sign-in. */
 export function setGitHubToken(t) { token = t || null; }
+
+/* ---------- server-side GitHub proxy (Vite dev middleware or Vercel serverless /api/github) ---------- */
+let proxyStatus = { at: 0, configured: false };
+async function isProxyReady() {
+  if (token) return false; // signed-in GitHub users use their own 5,000 req/hr token directly
+  const now = Date.now();
+  const ttl = import.meta.env.DEV ? 5000 : 60_000;
+  if (now - proxyStatus.at < ttl) return proxyStatus.configured;
+  try {
+    const res = await fetch('/api/github/status');
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && ct.includes('application/json')) {
+      const data = await res.json();
+      proxyStatus = { at: now, configured: Boolean(data?.configured) };
+      return proxyStatus.configured;
+    }
+  } catch { /* fall back to direct api.github.com */ }
+  proxyStatus = { at: now, configured: false };
+  return false;
+}
+
+/* ---------- persistent localStorage cache (ETag + TTL + stale fallback) ---------- */
+function readStored(key) {
+  try {
+    const raw = localStorage.getItem(STORAGE_PREFIX + key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && 'data' in parsed) return parsed;
+  } catch { /* ignore storage errors */ }
+  return null;
+}
+
+function evictOldestStored(count = 8) {
+  try {
+    const entries = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith(STORAGE_PREFIX)) continue;
+      try {
+        const parsed = JSON.parse(localStorage.getItem(k) || '{}');
+        entries.push({ k, at: parsed?.at || 0 });
+      } catch {
+        entries.push({ k, at: 0 });
+      }
+    }
+    entries.sort((a, b) => a.at - b.at);
+    for (const e of entries.slice(0, count)) localStorage.removeItem(e.k);
+  } catch { /* ignore */ }
+}
+
+function writeStored(key, data, etag = null) {
+  try {
+    const payload = JSON.stringify({ at: Date.now(), etag, data });
+    if (payload.length > MAX_STORED_CHARS) return;
+    try {
+      localStorage.setItem(STORAGE_PREFIX + key, payload);
+    } catch {
+      evictOldestStored(12);
+      try { localStorage.setItem(STORAGE_PREFIX + key, payload); } catch { /* give up */ }
+    }
+  } catch { /* ignore */ }
+}
 
 /* ---------- rate limit, observable by the UI ---------- */
 let rate = { remaining: null, limit: null, resetAt: null };
@@ -67,28 +135,54 @@ function withSignal(p, signal) {
 }
 
 /* ---------- core request ---------- */
-async function api(path, { signal, accept = 'application/vnd.github+json', raw = false } = {}) {
+async function api(path, { signal, accept = 'application/vnd.github+json', raw = false, cacheKey = null, ttlMs = MUTABLE_TTL_MS } = {}) {
+  const stored = !raw && cacheKey ? readStored(cacheKey) : null;
+  if (stored && Date.now() - stored.at < ttlMs) {
+    return stored.data;
+  }
+
+  const useProxy = await isProxyReady();
+  const baseUrl = useProxy ? '/api/github' : API;
+  const headers = {
+    Accept: accept,
+    'X-GitHub-Api-Version': '2022-11-28',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(stored?.etag ? { 'If-None-Match': stored.etag } : {}),
+  };
+
   let res;
   try {
-    res = await fetch(API + path, {
-      signal,
-      headers: { Accept: accept, 'X-GitHub-Api-Version': '2022-11-28', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    });
+    res = await fetch(baseUrl + path, { signal, headers });
   } catch (e) {
     if (e.name === 'AbortError') throw e;
+    if (stored) return stored.data;
     throw new AppError('network', 'Network error. Check your connection and try again.');
   }
   readRate(res);
-  if (res.ok) return raw ? res : res.json();
+
+  // 304 Not Modified costs 0 GitHub rate-limit points
+  if (res.status === 304 && stored) {
+    writeStored(cacheKey, stored.data, stored.etag);
+    return stored.data;
+  }
+
+  if (res.ok) {
+    if (raw) return res;
+    const data = await res.json();
+    if (cacheKey) writeStored(cacheKey, data, res.headers.get('etag'));
+    return data;
+  }
 
   if (res.status === 404) throw new AppError('not_found', "Can't find that. Is the repo private or misspelled?");
   if (res.status === 401) throw new AppError('unauthorized', 'Your GitHub session expired. Sign in again.');
   if (res.status === 403 || res.status === 429) {
+    if (stored) return stored.data; // serve stale cache instead of failing on rate limit
     if (res.headers.get('x-ratelimit-remaining') === '0' || res.status === 429) {
       throw new AppError('rate_limit', 'GitHub rate limit reached.', { resetAt: rate.resetAt });
     }
     throw new AppError('forbidden', 'GitHub refused that request.');
   }
+  if (stored) return stored.data;
   throw new AppError('unknown', `GitHub error ${res.status}.`);
 }
 
@@ -98,12 +192,15 @@ const repoPath = (owner, name) => `/repos/${encodeURIComponent(owner)}/${encodeU
 /* ---------- endpoints ---------- */
 
 /** Repo metadata: description, stars, default branch, size, private flag... */
-export const getRepo = (owner, name, opts) =>
-  cached(`repo:${owner}/${name}`, () => api(repoPath(owner, name)), opts?.signal);
+export const getRepo = (owner, name, opts) => {
+  const key = `repo:${owner.toLowerCase()}/${name.toLowerCase()}`;
+  return cached(key, () => api(repoPath(owner, name), { cacheKey: key, ttlMs: MUTABLE_TTL_MS }), opts?.signal);
+};
 
 /** Branch head: returns { commitSha, treeSha, date, message }. */
 export async function getBranch(owner, name, branch, opts) {
-  const b = await cached(`branch:${owner}/${name}@${branch}`, () => api(`${repoPath(owner, name)}/branches/${enc(branch)}`), opts?.signal);
+  const key = `branch:${owner.toLowerCase()}/${name.toLowerCase()}@${branch}`;
+  const b = await cached(key, () => api(`${repoPath(owner, name)}/branches/${enc(branch)}`, { cacheKey: key, ttlMs: MUTABLE_TTL_MS }), opts?.signal);
   return {
     name: b.name,
     commitSha: b.commit.sha,
@@ -114,32 +211,55 @@ export async function getBranch(owner, name, branch, opts) {
 }
 
 /** Up to 100 branches (enough for a picker; bigger repos can type the name). */
-export const listBranches = (owner, name, opts) =>
-  cached(`branches:${owner}/${name}`, () => api(`${repoPath(owner, name)}/branches?per_page=100`), opts?.signal);
+export const listBranches = (owner, name, opts) => {
+  const key = `branches:${owner.toLowerCase()}/${name.toLowerCase()}`;
+  return cached(key, () => api(`${repoPath(owner, name)}/branches?per_page=100`, { cacheKey: key, ttlMs: MUTABLE_TTL_MS }), opts?.signal);
+};
 
 /** Languages in bytes: { JavaScript: 12345, CSS: 678 } */
-export const getLanguages = (owner, name, opts) =>
-  cached(`langs:${owner}/${name}`, () => api(`${repoPath(owner, name)}/languages`), opts?.signal);
+export const getLanguages = (owner, name, opts) => {
+  const key = `langs:${owner.toLowerCase()}/${name.toLowerCase()}`;
+  return cached(key, () => api(`${repoPath(owner, name)}/languages`, { cacheKey: key, ttlMs: MUTABLE_TTL_MS }), opts?.signal);
+};
 
 /**
  * A git tree. With recursive=true GitHub returns up to ~100k entries / 7 MB and sets `truncated`
  * when the repo is bigger. Callers then fall back to loading one folder at a time (recursive=false).
  * Trees are immutable per SHA, so the cache never goes stale.
  */
-export const getTree = (owner, name, treeSha, recursive, opts) =>
-  cached(`tree:${owner}/${name}:${treeSha}:${recursive ? 'r' : '1'}`, () =>
-    api(`${repoPath(owner, name)}/git/trees/${treeSha}${recursive ? '?recursive=1' : ''}`), opts?.signal);
+export const getTree = (owner, name, treeSha, recursive, opts) => {
+  const key = `tree:${owner.toLowerCase()}/${name.toLowerCase()}:${treeSha}:${recursive ? 'r' : '1'}`;
+  return cached(key, () =>
+    api(`${repoPath(owner, name)}/git/trees/${treeSha}${recursive ? '?recursive=1' : ''}`, { cacheKey: key, ttlMs: IMMUTABLE_TTL_MS }), opts?.signal);
+};
 
-/** README as text, or null if the repo has none. */
+const README_CANDIDATES = ['README.md', 'readme.md', 'Readme.md', 'README.MD', 'README.mdx', 'README.txt', 'README'];
+
+/** README as text, or null if the repo has none. Fetches via raw.githubusercontent.com first (0 API quota). */
 export async function getReadme(owner, name, ref, opts) {
-  try {
-    const res = await cached(`readme:${owner}/${name}@${ref}`, () =>
-      api(`${repoPath(owner, name)}/readme?ref=${encodeURIComponent(ref)}`, { accept: 'application/vnd.github.raw', raw: true }).then((r) => r.text()), opts?.signal);
-    return res;
-  } catch (e) {
-    if (e.kind === 'not_found') return null;
-    throw e;
-  }
+  const key = `readme:${owner.toLowerCase()}/${name.toLowerCase()}@${ref}`;
+  return cached(key, async () => {
+    for (const file of README_CANDIDATES) {
+      try {
+        const res = await fetch(`${RAW}/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(ref)}/${file}`, { signal: opts?.signal });
+        if (res.ok) return await res.text();
+      } catch (e) {
+        if (e.name === 'AbortError') throw e;
+      }
+    }
+    // Fallback to GitHub API only if none of the standard filenames matched (e.g. README.rst or private repo)
+    try {
+      const r = await api(`${repoPath(owner, name)}/readme?ref=${encodeURIComponent(ref)}`, {
+        accept: 'application/vnd.github.raw',
+        raw: true,
+        signal: opts?.signal,
+      });
+      return await r.text();
+    } catch (e) {
+      if (e.kind === 'not_found' || e.kind === 'rate_limit') return null;
+      throw e;
+    }
+  }, opts?.signal);
 }
 
 export const MAX_PREVIEW_BYTES = 1024 * 1024; // 1 MB: anything bigger is offered as a GitHub link instead
@@ -182,6 +302,114 @@ export const listUserRepos = (opts) => {
 export const rawUrl = (owner, name, ref, path) =>
   `${RAW}/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(ref)}/${enc(path)}`;
 
+/** Official GitHub OpenGraph preview image (serves custom repo social banner when set). */
+export const repoPreviewUrl = (owner, name) =>
+  `https://opengraph.githubassets.com/1/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+
 /** Link to view a path on github.com */
 export const githubUrl = (owner, name, ref, path = '', isDir = false) =>
   `https://github.com/${owner}/${name}${path ? `/${isDir ? 'tree' : 'blob'}/${ref}/${enc(path)}` : ''}`;
+
+/* ---------- Explore: trending & popular repo search ---------- */
+const EXPLORE_TTL_MS = 10 * 60 * 1000; // 10 minutes in sessionStorage
+
+function isoDateDaysAgo(days) {
+  const d = new Date(Date.now() - days * 86400 * 1000);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Search popular & trending GitHub repositories by timeframe, category/language, sort, and query.
+ * Cached in both memory and sessionStorage (10 min) to keep Explore fast and rate-limit friendly.
+ */
+export async function searchTrendingRepos({
+  timeframe = 'week',   // '24h' | 'week' | 'year' | 'all'
+  filter = 'All',       // 'All' | language name | 'AI & LLM' | 'Web & UI'
+  sort = 'trending',    // 'trending' | 'stars' | 'forks'
+  query = '',
+  perPage = 24,
+  signal,
+} = {}) {
+  const parts = [];
+  const cleanQ = query.trim();
+  if (cleanQ) parts.push(cleanQ);
+
+  if (timeframe === '24h') {
+    // 2-day floor ensures fresh breakout repos even right after UTC midnight
+    parts.push(`created:>=${isoDateDaysAgo(2)}`);
+  } else if (timeframe === 'week') {
+    parts.push(`created:>=${isoDateDaysAgo(7)}`);
+  } else if (timeframe === 'year') {
+    parts.push(`created:>=${isoDateDaysAgo(365)}`);
+  } else if (!cleanQ) {
+    parts.push('stars:>25000');
+  }
+
+  if (filter === 'AI & LLM') {
+    parts.push('topic:ai');
+  } else if (filter === 'Web & UI') {
+    parts.push('topic:react');
+  } else if (filter && filter !== 'All') {
+    parts.push(`language:"${filter}"`);
+  }
+
+  const q = parts.join(' ') || 'stars:>10000';
+  const apiSort = sort === 'forks' ? 'forks' : 'stars';
+  const cacheKey = `explore:v1:${timeframe}:${filter}:${sort}:${cleanQ.toLowerCase()}`;
+
+  // Check sessionStorage cache first (survives page navigations without extra API hits)
+  try {
+    const raw = sessionStorage.getItem(cacheKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Date.now() - parsed.at < EXPLORE_TTL_MS && Array.isArray(parsed.items)) {
+        return parsed.items;
+      }
+    }
+  } catch { /* ignore storage errors */ }
+
+  const data = await cached(
+    cacheKey,
+    () => api(`/search/repositories?q=${encodeURIComponent(q)}&sort=${apiSort}&order=desc&per_page=${perPage}`, {
+      cacheKey,
+      ttlMs: EXPLORE_TTL_MS,
+    }),
+    signal,
+  );
+
+  const now = Date.now();
+  const items = (data?.items || []).map((r) => {
+    const ageDays = Math.max(0.5, (now - new Date(r.created_at).getTime()) / 86400000);
+    const starsPerDay = r.stargazers_count / ageDays;
+    return {
+      id: r.id,
+      owner: r.owner?.login || '',
+      ownerAvatar: r.owner?.avatar_url || '',
+      name: r.name,
+      fullName: r.full_name,
+      description: r.description || '',
+      language: r.language || null,
+      stars: r.stargazers_count || 0,
+      forks: r.forks_count || 0,
+      openIssues: r.open_issues_count || 0,
+      topics: Array.isArray(r.topics) ? r.topics.slice(0, 4) : [],
+      createdAt: r.created_at,
+      pushedAt: r.pushed_at,
+      homepage: r.homepage || '',
+      htmlUrl: r.html_url,
+      starsPerDay,
+      ageDays,
+    };
+  });
+
+  // For 'trending' sort on shorter windows, rank by breakout velocity (stars/day) boosted by recency
+  if (sort === 'trending' && (timeframe === '24h' || timeframe === 'week')) {
+    items.sort((a, b) => b.starsPerDay - a.starsPerDay || b.stars - a.stars);
+  }
+
+  try {
+    sessionStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), items }));
+  } catch { /* ignore quota errors */ }
+
+  return items;
+}
