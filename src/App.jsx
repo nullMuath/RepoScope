@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import AppShell from './components/layout/AppShell';
 import { FullPageSpinner } from './components/ui/Spinner';
@@ -21,12 +21,21 @@ const Privacy = lazy(() => import('./pages/Privacy'));
 const Terms = lazy(() => import('./pages/Terms'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
-/** Signed-in users skip the marketing landing page and go straight to their workspace. */
+/** Signed-in users skip the marketing landing page and go straight to their Home hub. */
 function HomeRoute() {
   const { user, loading } = useAuth();
   if (loading) return <FullPageSpinner />;
   if (user) return <Navigate to="/dashboard" replace />;
   return <Landing />;
+}
+
+/** Signed-in users on /explore are redirected to the unified Home hub (/dashboard), keeping query params. */
+function ExploreRoute() {
+  const { user, loading } = useAuth();
+  const { search } = useLocation();
+  if (loading) return <FullPageSpinner />;
+  if (user) return <Navigate to={`/dashboard${search}`} replace />;
+  return <Explore />;
 }
 
 export default function App() {
@@ -41,7 +50,7 @@ export default function App() {
         <Route path="/auth/callback" element={<AuthCallback />} />
 
         <Route element={<AppShell />}>
-          <Route path="/explore" element={<Explore />} />
+          <Route path="/explore" element={<ExploreRoute />} />
           <Route path="/compare" element={<Compare />} />
           <Route path="/demo" element={<Demo />} />
           <Route path="/privacy" element={<Privacy />} />

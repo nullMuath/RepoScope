@@ -19,8 +19,7 @@ export default function AppShell() {
         <nav>
           {user ? (
             <>
-              <NavLink to="/dashboard">Workspace</NavLink>
-              <NavLink to="/explore">Explore</NavLink>
+              <NavLink to="/dashboard">Home</NavLink>
               <NavLink to="/compare">Compare</NavLink>
               <NavLink to="/library">Library</NavLink>
             </>
