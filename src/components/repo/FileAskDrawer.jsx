@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import { askAboutFile, demoAskAboutFile } from '../../services/ai';
+import { askAboutFile, demoAskAboutFile, getLocalAiStatus } from '../../services/ai';
 import { friendly } from '../../services/errors';
 import { parseRef } from '../../lib/refs';
 import { findAnswer, findInRepo, isFindQuestion } from '../../lib/repoSearch';
@@ -73,8 +73,15 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  const [localAi, setLocalAi] = useState(false);
   const listRef = useRef(null);
-  const canUse = Boolean(demo || user);
+
+  useEffect(() => {
+    getLocalAiStatus().then((s) => setLocalAi(s.configured)).catch(() => setLocalAi(false));
+  }, []);
+
+  const useLiveAi = Boolean(localAi || (user && !demo));
+  const canUse = Boolean(demo || user || localAi);
 
   // Reset conversation when switching to a different file
   useEffect(() => {
@@ -107,7 +114,7 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
         setMessages((m) => [...m, { role: 'assistant', text: findAnswer(q, found) }]);
         return;
       }
-      const res = demo
+      const res = !useLiveAi
         ? await demoAskAboutFile({ path, content, question: q, repoPaths, selection: sel })
         : await askAboutFile({
             owner,
@@ -134,7 +141,7 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
     <aside className="ask-drawer" aria-label={`Ask AI about ${fileName}`}>
       <div className="ask-head">
         <div>
-          <span className="mono ask-kicker">✦ Ask AI {demo ? '· Demo' : ''}</span>
+          <span className="mono ask-kicker">✦ Ask about file</span>
           <h4 className="ask-file mono" title={path}>{fileName}</h4>
         </div>
         <button className="btn sm" onClick={onClose} aria-label="Close AI panel">✕</button>

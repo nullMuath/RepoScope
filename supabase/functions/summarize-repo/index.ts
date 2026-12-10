@@ -7,7 +7,7 @@
 // Secrets: supabase secrets set GEMINI_API_KEY=...   (optional: GEMINI_MODEL, AI_DAILY_LIMIT)
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const MODEL = Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash';
+const MODEL = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite';
 const DAILY_LIMIT = Number(Deno.env.get('AI_DAILY_LIMIT') ?? 20);
 
 const cors = {
@@ -216,8 +216,16 @@ Deno.serve(async (req) => {
 
   /* ---------- MODE 1: WHOLE-REPO SUMMARY ---------- */
   if (mode === 'summary') {
-    const { data: repo } = await admin.from('repos').select('id').eq('owner', owner).eq('name', name).maybeSingle();
-    if (!repo) return json({ error: 'Open the repo first so it is saved, then try again.' }, 404);
+    let { data: repo } = await admin.from('repos').select('id').eq('owner', owner).eq('name', name).maybeSingle();
+    if (!repo) {
+      const upserted = await admin
+        .from('repos')
+        .upsert({ owner, name, updated_at: new Date().toISOString() }, { onConflict: 'owner,name' })
+        .select('id')
+        .single();
+      repo = upserted.data;
+    }
+    if (!repo) return json({ error: 'Could not register repository for summary cache.' }, 500);
 
     const { data: hit } = await admin.from('repo_summaries').select('summary').eq('repo_id', repo.id).eq('commit_sha', commitSha).maybeSingle();
     if (hit) return json({ summary: hit.summary, cached: true });

@@ -17,7 +17,7 @@ export function friendly(err) {
   if (err instanceof AppError) {
     if (err.kind === 'rate_limit' && err.resetAt) {
       const t = err.resetAt.toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' });
-      return `GitHub limit reached. It resets at ${t}. Sign in with GitHub for a higher limit.`;
+      return `GitHub limit reached (resets at ${t}). Connect GitHub in Profile → Security or add GITHUB_TOKEN to .env for 5,000 req/hr.`;
     }
     return err.message;
   }

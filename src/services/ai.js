@@ -10,6 +10,48 @@ import { AppError } from './errors';
 const README_MAX = 6000;
 const PATHS_MAX = 400;
 
+let localStatusCache = { at: 0, value: { configured: false, model: 'gemini-3.5-flash-lite' } };
+
+/** Check whether the Vite local dev AI middleware has GEMINI_API_KEY set in .env. */
+export async function getLocalAiStatus(force = false) {
+  if (!import.meta.env.DEV) return { configured: false, model: 'gemini-3.5-flash-lite' };
+  const now = Date.now();
+  if (!force && now - localStatusCache.at < 5000) return localStatusCache.value;
+  try {
+    const res = await fetch('/api/ai/status');
+    if (res.ok) {
+      const data = await res.json();
+      localStatusCache = { at: now, value: { configured: Boolean(data?.configured), model: data?.model || 'gemini-3.5-flash-lite' } };
+      return localStatusCache.value;
+    }
+  } catch { /* ignore when not running dev server */ }
+  localStatusCache = { at: now, value: { configured: false, model: 'gemini-3.5-flash-lite' } };
+  return localStatusCache.value;
+}
+
+export async function isLocalAiConfigured() {
+  const status = await getLocalAiStatus();
+  return status.configured;
+}
+
+async function invokeLocalAI(body) {
+  const res = await fetch('/api/ai', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new AppError('ai', data?.error || 'The AI is resting. Try again in a bit.');
+  }
+  return data;
+}
+
+/** Quick connectivity test against the local .env Gemini key. */
+export async function pingLocalAi() {
+  return invokeLocalAI({ mode: 'ping' });
+}
+
 export function buildSummaryContext({ repo, languages, readme, paths, manifests }) {
   const sorted = [...paths].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
   return {
@@ -39,7 +81,21 @@ export function parseSummary(raw) {
 }
 
 async function invokeAI(body) {
-  if (!supabase) throw new AppError('config', 'Sign-in is not set up yet, so live AI is off.');
+  // In local dev, allow direct server-side Gemini via .env when Supabase isn't configured or signed in.
+  if (import.meta.env.DEV) {
+    const local = await getLocalAiStatus();
+    if (local.configured) {
+      if (!supabase) return invokeLocalAI(body);
+      const { data: sessionData } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+      if (!sessionData?.session) return invokeLocalAI(body);
+      // Signed in with Supabase: try edge function first, fall back to local .env key if edge function isn't deployed.
+      const { data, error } = await supabase.functions.invoke('summarize-repo', { body });
+      if (!error) return data;
+      return invokeLocalAI(body);
+    }
+  }
+
+  if (!supabase) throw new AppError('config', 'AI is not configured yet. Add GEMINI_API_KEY to .env or connect Supabase.');
   const { data, error } = await supabase.functions.invoke('summarize-repo', { body });
   if (error) {
     let msg = 'The AI is resting. Try again in a bit.';
