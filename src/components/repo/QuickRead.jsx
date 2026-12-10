@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import { loadRepoBrief } from '../../lib/repoBrief';
+import { getCachedRepoBrief, loadRepoBrief } from '../../lib/repoBrief';
 import { friendly } from '../../services/errors';
 
 // What a top-level folder usually means, so a stranger can read the layout at a glance.
@@ -60,11 +60,25 @@ export function readmeOutline(readme) {
 export function RepoBrief({ owner, name, repo, branch, tree, languages, readme, demo, onNavigate, onStartTour, tourLoading }) {
   const { user } = useAuth();
   const canAI = Boolean(demo || user);
-  const [state, setState] = useState({ status: canAI ? 'loading' : 'off' });
+  const [state, setState] = useState(() => {
+    if (!canAI) return { status: 'off' };
+    const cached = getCachedRepoBrief(owner, name, branch?.commitSha);
+    return cached ? { status: 'ready', ...cached } : { status: 'loading' };
+  });
   const fallback = useMemo(() => readmeLead(readme) || repo.description || 'No description yet. Open the README or the Graph to see what it does.', [repo.description, readme]);
 
   useEffect(() => {
-    if (!canAI || readme === undefined) return undefined; // wait for the README so the model sees it
+    if (!canAI) {
+      setState({ status: 'off' });
+      return undefined;
+    }
+    // Serve cached AI summary immediately without waiting for README or making any requests
+    const cached = getCachedRepoBrief(owner, name, branch?.commitSha);
+    if (cached) {
+      setState({ status: 'ready', ...cached });
+      return undefined;
+    }
+    if (readme === undefined) return undefined; // wait for the README so the model sees it
     let live = true;
     setState({ status: 'loading' });
     loadRepoBrief({ owner, name, repo, branch, tree, languages, readme, demo })
