@@ -3,14 +3,16 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useRepo } from '../../hooks/useRepo';
 import { useAuth } from '../../hooks/useAuth';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
-import { getFileText, getReadme, githubUrl, listBranches, rawUrl } from '../../services/github';
+import { getReadme, githubUrl, listBranches, rawUrl } from '../../services/github';
 import { saveRepo } from '../../services/db';
-import { buildSummaryContext, demoGenerateTour, generateTour } from '../../services/ai';
+import { getLocalAiStatus } from '../../services/ai';
+import { getCachedRepoTour, loadRepoTour } from '../../lib/repoBrief';
 import { friendly } from '../../services/errors';
 import { allFilePaths, ancestors, flatten, searchPaths } from '../../lib/tree';
 import { ago, bytes, num } from '../../lib/format';
 import { renderMarkdown } from '../../lib/markdown';
 import { formatLines, parseLines } from '../../lib/refs';
+import { loadPreferences } from '../../lib/preferences';
 import FileTree from './FileTree';
 import FileViewer from './FileViewer';
 import { RepoBrief, StackLayout, readmeOutline } from './QuickRead';
@@ -20,7 +22,6 @@ import LanguageBar from './LanguageBar';
 import { FullPageSpinner, Spinner } from '../ui/Spinner';
 import EmptyState from '../ui/EmptyState';
 
-const MANIFESTS = ['package.json', 'requirements.txt', 'pyproject.toml', 'Cargo.toml', 'go.mod'];
 const GALLERY_IMG_RE = /\.(png|jpe?g|webp|gif|svg)$/i;
 const SKIP_IMG_RE = /(favicon|apple-touch|manifest|node_modules|badge|shield)/i;
 const KEY_FILE_NAMES = ['package.json', 'README.md', 'src/index.ts', 'src/index.js', 'src/vanilla.ts', 'src/react.ts', 'src/App.jsx', 'src/main.jsx', 'index.html'];
@@ -35,7 +36,18 @@ export default function Explorer({ owner, name, demo = false }) {
   const ref = params.get('ref') || undefined;
   const path = params.get('path') || '';
   const viewParam = params.get('view') || '';
-  const activeTab = viewParam === 'graph' ? 'graph' : path ? 'code' : 'overview';
+  const defaultView = loadPreferences().defaultView;
+  const activeTab = viewParam === 'graph'
+    ? 'graph'
+    : viewParam === 'overview'
+      ? 'overview'
+      : viewParam === 'code' || path
+        ? 'code'
+        : defaultView === 'graph'
+          ? 'graph'
+          : defaultView === 'code'
+            ? 'code'
+            : 'overview';
 
   const data = useRepo(owner, name, ref);
   const { repo, branch, tree, languages, status, error, lazy, loadDir, reveal, loadingDirs } = data;
@@ -49,12 +61,19 @@ export default function Explorer({ owner, name, demo = false }) {
   const [sideOpen, setSideOpen] = useState(false);
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
+  const [localAi, setLocalAi] = useState(false);
 
-  // Guided tour state
-  const [tour, setTour] = useState(null);
+  useEffect(() => {
+    getLocalAiStatus().then((s) => setLocalAi(s.configured)).catch(() => setLocalAi(false));
+  }, []);
+
+  // Guided tour state: keep cached tour data separate from open/closed visibility so closing never forces a rebuild
+  const [savedTour, setSavedTour] = useState(null);
+  const [tourOpen, setTourOpen] = useState(false);
   const [tourIndex, setTourIndex] = useState(0);
   const [tourLoading, setTourLoading] = useState(false);
   const [tourError, setTourError] = useState(null);
+  const tour = tourOpen ? savedTour : null;
 
   // README fetched once so Overview & Tour share it
   const [readme, setReadme] = useState(undefined);
@@ -66,16 +85,18 @@ export default function Explorer({ owner, name, demo = false }) {
     return () => ac.abort();
   }, [owner, name, branch?.commitSha]);
 
-  // Reset per repo / branch
+  // Reset per repo / branch / commit and hydrate any previously built tour from cache
   useEffect(() => {
     setExpanded(new Set());
     setQuery('');
     setSaved(null);
-    setTour(null);
+    setTourOpen(false);
     setTourIndex(0);
     setTourError(null);
     setAskOpen(false);
-  }, [owner, name, ref]);
+    const cached = branch?.commitSha ? getCachedRepoTour(owner, name, branch.commitSha) : null;
+    setSavedTour(cached?.stops?.length ? cached : null);
+  }, [owner, name, ref, branch?.commitSha]);
 
   // Deep link: open folders above selected path
   useEffect(() => {
@@ -103,16 +124,21 @@ export default function Explorer({ owner, name, demo = false }) {
       if (tab === 'graph') {
         n.set('view', 'graph');
       } else if (tab === 'overview') {
-        n.delete('view');
+        if (defaultView !== 'overview') n.set('view', 'overview');
+        else n.delete('view');
         n.delete('path');
       } else {
-        n.delete('view');
-        if (targetPath) n.set('path', targetPath);
+        if (targetPath) {
+          n.delete('view');
+          n.set('path', targetPath);
+        } else {
+          n.set('view', 'code');
+        }
       }
       return n;
     });
     setSideOpen(false);
-  }, [setParams]);
+  }, [setParams, defaultView]);
 
   const go = useCallback((p, range) => {
     setParams((prev) => {
@@ -147,11 +173,22 @@ export default function Explorer({ owner, name, demo = false }) {
     return deferredQuery.trim() ? searchPaths(tree, deferredQuery) : flatten(tree, expanded);
   }, [tree, expanded, deferredQuery]);
 
-  // Launch Guided Tour directly ON TOP OF THE GRAPH VIEW
+  // Launch Guided Tour directly ON TOP OF THE GRAPH VIEW (reuses cached tour unless repo/branch/commit changed)
   async function startTour() {
     if (!tree || !repo || !branch) return;
-    if (tour?.stops?.length) {
+    if (savedTour?.stops?.length) {
       setTourIndex(0);
+      setTourError(null);
+      setTourOpen(true);
+      setTab('graph');
+      return;
+    }
+    const cachedTour = getCachedRepoTour(owner, name, branch.commitSha);
+    if (cachedTour?.stops?.length) {
+      setSavedTour(cachedTour);
+      setTourIndex(0);
+      setTourError(null);
+      setTourOpen(true);
       setTab('graph');
       return;
     }
@@ -159,21 +196,10 @@ export default function Explorer({ owner, name, demo = false }) {
     setTourError(null);
     setTab('graph');
     try {
-      let result;
-      if (demo) {
-        result = await demoGenerateTour({ repo, paths: repoPaths });
-      } else {
-        const present = MANIFESTS.filter((m) => tree.nodes.get(m)?.type === 'file');
-        const manifests = {};
-        await Promise.all(present.map(async (m) => {
-          const res = await getFileText(owner, name, branch.commitSha, m, { size: tree.nodes.get(m).size, isPrivate: repo.private }).catch(() => null);
-          if (res?.text) manifests[m] = res.text.slice(0, 3000);
-        }));
-        const context = buildSummaryContext({ repo, languages, readme, paths: repoPaths, manifests });
-        result = await generateTour({ owner, name, commitSha: branch.commitSha, context });
-      }
-      setTour(result);
+      const result = await loadRepoTour({ owner, name, repo, branch, tree, languages, readme, demo, localAi });
+      setSavedTour(result);
       setTourIndex(0);
+      setTourOpen(true);
     } catch (e) {
       setTourError(e);
     } finally {
@@ -215,7 +241,7 @@ export default function Explorer({ owner, name, demo = false }) {
   if (!tree) return <FullPageSpinner />;
 
   const selectedNode = path ? tree.nodes.get(path) : null;
-  const canUseAI = Boolean(demo || user);
+  const canUseAI = Boolean(demo || user || localAi);
 
   return (
     <div className="explorer">
@@ -290,7 +316,7 @@ export default function Explorer({ owner, name, demo = false }) {
           tour={tour}
           index={tourIndex}
           onJump={jumpTour}
-          onClose={() => setTour(null)}
+          onClose={() => setTourOpen(false)}
           onBackToGraph={() => setTab('graph')}
           onAskFile={selectedNode?.type === 'file' ? () => setAskOpen(true) : undefined}
         />
@@ -333,7 +359,7 @@ export default function Explorer({ owner, name, demo = false }) {
               tour={tour}
               tourIndex={tourIndex}
               onTourJump={jumpTour}
-              onTourClose={() => setTour(null)}
+              onTourClose={() => setTourOpen(false)}
               onOpenFile={go}
               onAskFile={openFileWithAsk}
               onStartTour={startTour}
@@ -474,6 +500,20 @@ function Overview({ owner, name, repo, branch, tree, repoPaths, languages, readm
     if (rawMode) { setRawMode(false); setTimeout(go, 60); } else go();
   };
 
+  // Handle in-README #anchor links (e.g., Table of Contents) smoothly inside the README container
+  const onReadmeClick = (e) => {
+    const a = e.target.closest?.('a[href^="#"]');
+    if (!a) return;
+    const id = decodeURIComponent(a.getAttribute('href').slice(1));
+    const box = readmeBody.current;
+    if (!id || !box) return;
+    const target = [...box.querySelectorAll('[id]')].find((el) => el.id === id || el.id.toLowerCase() === id.toLowerCase());
+    if (target) {
+      e.preventDefault();
+      box.scrollTo({ top: target.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 8, behavior: 'smooth' });
+    }
+  };
+
   const readmeHtml = useMemo(() => {
     if (!readme || rawMode) return '';
     const trimmed = readme.length > 80000 ? `${readme.slice(0, 80000)}\n\n…` : readme;
@@ -609,7 +649,7 @@ function Overview({ owner, name, repo, branch, tree, repoPaths, languages, readm
         {readme === undefined && <div className="viewer-pad"><Spinner label="Loading README…" /></div>}
         {readme === null && <p className="viewer-pad muted">This repo has no README.</p>}
         {readme && !rawMode && (
-          <article className="md-body" ref={readmeBody} dangerouslySetInnerHTML={{ __html: readmeHtml }} />
+          <article className="md-body" ref={readmeBody} onClick={onReadmeClick} dangerouslySetInnerHTML={{ __html: readmeHtml }} />
         )}
         {readme && rawMode && (
           <pre className="readme-text">{readme.length > 60000 ? `${readme.slice(0, 60000)}\n\n…` : readme}</pre>

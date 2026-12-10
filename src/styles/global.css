@@ -56,6 +56,8 @@ button, input, textarea, select { font-family: inherit }
   html { scroll-behavior: auto }
   *, *::before, *::after { animation: none !important; transition: none !important }
 }
+html[data-reduce-motion="true"] { scroll-behavior: auto }
+html[data-reduce-motion="true"] *, html[data-reduce-motion="true"] *::before, html[data-reduce-motion="true"] *::after { animation: none !important; transition: none !important }
 /* Slim, rounded scrollbars that match the dark UI */
 * { scrollbar-width: thin; scrollbar-color: rgb(199 155 255 / .35) transparent }
 @supports selector(::-webkit-scrollbar) {

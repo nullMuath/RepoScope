@@ -8,7 +8,7 @@ const sections = [
     id: 'summary', title: 'The short version',
     body: (
       <ul>
-        <li>You sign in with GitHub. We get your public profile (name, username, avatar, email if public). Never your password.</li>
+        <li>You can sign in with GitHub or with email and password via Supabase Auth.</li>
         <li>We save the list of repos you open, so your library works.</li>
         <li>When you click "Summarize with AI", a description of the repo (file names, README, manifest files) is sent to an AI provider to write the summary.</li>
         <li>We don't sell your data, show ads, or use trackers.</li>
@@ -75,7 +75,7 @@ const sections = [
     id: 'delete', title: 'Your rights and deleting your account',
     body: (
       <>
-        <p>You can see and edit your profile on the Profile page, and remove repos from your library at any time. To get a copy of your data or delete your account and everything linked to it, email {mail}. We'll handle it within 30 days.</p>
+        <p>You can edit your profile, export a JSON copy of your data, clear your library, or permanently delete your account at any time from the <a href="/profile">Profile &amp; Settings</a> page. If you need help, email {mail} and we'll handle it within 30 days.</p>
         <p>You can also revoke RepoScope's access at any time from GitHub: Settings → Applications → Authorized OAuth Apps.</p>
       </>
     ),

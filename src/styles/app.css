@@ -34,7 +34,10 @@ code { font: 400 .9em var(--mono); background: var(--wash); padding: 1px 5px }
 .umenu-pop { position: absolute; right: 0; top: 44px; min-width: 190px; background: var(--ink); border: 1px solid var(--line); display: flex; flex-direction: column; padding: 6px; z-index: 30 }
 .umenu-pop a, .umenu-pop button { text-align: left; background: none; border: 0; color: #fff; font: 500 14px var(--sans); padding: 8px 10px; cursor: pointer }
 .umenu-pop a:hover, .umenu-pop button:hover { background: var(--wash) }
-.umenu-who { padding: 6px 10px 8px; color: var(--t3); border-bottom: 1px solid var(--line); margin-bottom: 4px }
+.umenu-who { padding: 8px 10px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; display: flex; flex-direction: column; gap: 2px }
+.umenu-name { font-weight: 700; font-size: 14px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.umenu-who .mono { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.umenu-signout { border-top: 1px solid var(--line) !important; margin-top: 4px; padding-top: 10px !important; color: var(--risk) !important }
 
 
 /* ---------- footer (shared with the landing) ---------- */
@@ -172,26 +175,167 @@ textarea.field { resize: vertical }
 
 /* ---------- profile ---------- */
 .profile-head { display: flex; align-items: center; gap: 18px; margin: 12px 0 36px }
-.avatar-lg { width: 72px; height: 72px; border-radius: 50%; border: 1px solid var(--line) }
+.avatar-lg { width: 72px; height: 72px; border-radius: 50%; border: 1px solid var(--line); object-fit: cover; flex: none }
+.avatar-xl { width: 88px; height: 88px; border-radius: 50%; border: 1px solid var(--line); object-fit: cover; flex: none }
+.avatar-fallback { display: grid; place-items: center; background: linear-gradient(135deg, var(--violet), var(--sky)); color: #fff; font: 800 28px/1 var(--sans) }
+.avatar-xl.avatar-fallback { font-size: 34px }
 .profile-login { font: 800 28px/1 var(--sans); letter-spacing: -.03em }
-.form { display: flex; flex-direction: column; gap: 20px }
+.form { display: flex; flex-direction: column; gap: 18px }
 .form label { display: flex; flex-direction: column; gap: 6px }
 .form label > .mono { color: var(--t2) }
-.form-row { display: flex; align-items: center; gap: 16px }
+.form-row { display: flex; align-items: center; gap: 12px }
+.form-row.wrap { flex-wrap: wrap }
 .danger-zone p { margin: 12px 0 18px }
 .danger-zone a { text-decoration: underline }
 
+.pf-page { display: flex; flex-direction: column; gap: 28px }
+.pf-hero { position: relative; padding: 32px 28px; border: 1px solid var(--line); background: linear-gradient(145deg, rgb(91 61 240 / .32), rgb(10 8 22 / .94) 64%, rgb(127 180 255 / .12)); display: flex; align-items: center; justify-content: space-between; gap: 28px; flex-wrap: wrap }
+.pf-hero-id { display: flex; align-items: center; gap: 22px; min-width: 0; flex: 1 1 360px }
+.pf-avatar-wrap { position: relative; flex: none }
+.pf-avatar-edit { position: absolute; right: -4px; bottom: -2px; background: var(--ink); border: 1px solid var(--line); color: #fff; border-radius: 999px; padding: 3px 9px; font-size: 11px; cursor: pointer }
+.pf-avatar-edit:hover { border-color: #fff; background: var(--violet) }
+.pf-hero-meta { display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.pf-name { font: 800 clamp(30px, 4.2vw, 48px)/.95 var(--sans); letter-spacing: -.045em; word-break: break-word }
+.pf-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px }
+.pf-sub a:hover { color: var(--lilac); text-decoration: underline }
+.pf-hero-bio { color: var(--t2); font-size: 14px; line-height: 1.5; max-width: 54ch }
+.pf-hero-details { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 12px }
+.pf-hero-details a { color: var(--sky) }
+.pf-hero-details a:hover { color: #fff; text-decoration: underline }
+.pf-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.pf-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: rgb(255 255 255 / .04); color: var(--t2) }
+.pf-pill.gh { border-color: rgb(199 155 255 / .4); color: #fff; background: rgb(91 61 240 / .2) }
+.pf-pill.ok { border-color: rgb(77 227 161 / .45); color: var(--ok); background: rgb(77 227 161 / .08) }
+.pf-pill.warn { border-color: rgb(255 198 92 / .45); color: var(--warn); background: rgb(255 198 92 / .08) }
+
+.pf-stats { display: grid; grid-template-columns: repeat(4, minmax(84px, 1fr)); gap: 14px; padding: 16px 20px; border: 1px solid var(--line); background: rgb(6 5 13 / .65) }
+.pf-stat span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--t3) }
+.pf-stat b { font: 800 22px/1.2 var(--sans); letter-spacing: -.03em; color: #fff }
+
+.pf-banner { margin-top: -8px }
+.pf-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start }
+.pf-nav { position: sticky; top: 80px; display: flex; flex-direction: column; gap: 6px }
+.pf-tab { text-align: left; background: rgb(10 8 22 / .7); border: 1px solid var(--line); color: var(--t2); padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; transition: border-color .2s, background .2s, color .2s }
+.pf-tab strong { font: 700 15px/1.2 var(--sans); color: inherit }
+.pf-tab span { font-size: 11px; color: var(--t3) }
+.pf-tab:hover { border-color: rgb(255 255 255 / .4); color: #fff }
+.pf-tab.act { border-color: var(--lilac); background: linear-gradient(135deg, rgb(91 61 240 / .28), rgb(10 8 22 / .94)); color: #fff }
+.pf-tab.act span { color: var(--lilac) }
+.pf-tab-danger.act { border-color: rgb(255 122 138 / .65); background: linear-gradient(135deg, rgb(255 122 138 / .18), rgb(10 8 22 / .94)) }
+.pf-tab-danger.act span { color: var(--risk) }
+
+.pf-stack { display: flex; flex-direction: column; gap: 22px }
+.pf-card { padding: 26px; border: 1px solid var(--line); background: rgb(10 8 22 / .82); display: flex; flex-direction: column; gap: 18px }
+.pf-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap }
+.pf-card-head h2 { font: 800 clamp(22px, 2.4vw, 30px)/1.05 var(--sans); letter-spacing: -.035em; margin-top: 2px }
+.pf-desc { font-size: 14px; line-height: 1.55; max-width: 64ch }
+.pf-unsaved { color: var(--warn); font-size: 12px }
+.pf-ok { color: var(--ok); font-size: 12px }
+.pf-field-top { margin-top: 6px; display: flex; flex-direction: column; gap: 6px }
+.pf-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px }
+
+.pf-avatar-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap }
+.pf-avatar-acts { display: flex; flex-direction: column; gap: 8px; flex: 1 1 240px }
+
+.pf-ident-list { display: flex; flex-direction: column; gap: 10px }
+.pf-ident { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 16px; border: 1px solid var(--line); background: rgb(255 255 255 / .02) }
+.pf-ident-info { display: flex; align-items: center; gap: 14px }
+.pf-ident-info strong { display: block; font-size: 15px }
+.pf-ident-icon { width: 20px; text-align: center; font-size: 17px; color: var(--lilac) }
+
+.pf-pref-list { display: flex; flex-direction: column }
+.pf-pref { display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; padding: 16px 0; border-top: 1px solid rgb(255 255 255 / .08) }
+.pf-pref:first-child { border-top: 0; padding-top: 0 }
+.pf-pref strong { display: block; font-size: 15px; margin-bottom: 2px }
+.pf-pref p { font-size: 13px }
+
+.pf-seg { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: rgb(6 5 13 / .8); gap: 2px }
+.pf-seg button { border: 0; background: none; color: var(--t2); font: 600 12px var(--sans); padding: 6px 13px; border-radius: 999px; cursor: pointer; transition: background .15s, color .15s }
+.pf-seg button:hover { color: #fff }
+.pf-seg button.act { background: #fff; color: var(--void) }
+
+.pf-switch { width: 44px; height: 24px; border-radius: 999px; border: 1px solid var(--line); background: rgb(255 255 255 / .08); position: relative; cursor: pointer; transition: background .2s, border-color .2s; flex: none }
+.pf-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s var(--ease) }
+.pf-switch.on { background: var(--violet); border-color: var(--lilac) }
+.pf-switch.on::after { transform: translateX(20px) }
+
+.pf-bar-track { height: 8px; width: 100%; border-radius: 999px; background: var(--wash); overflow: hidden }
+.pf-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--violet), var(--lilac), var(--sky)); transition: width .3s var(--ease) }
+
+.pf-confirm-box { padding: 14px 16px; border: 1px solid rgb(255 122 138 / .45); background: rgb(255 122 138 / .07); display: flex; flex-direction: column; gap: 12px }
+.pf-danger-card { border-color: rgb(255 122 138 / .4); background: linear-gradient(160deg, rgb(255 122 138 / .1), rgb(10 8 22 / .94) 55%) }
+.pf-danger-kicker { color: var(--risk); font-size: 11px; letter-spacing: .08em }
+.pf-danger-list { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px }
+.pf-btn-delete { background: rgb(255 122 138 / .16); border-color: rgb(255 122 138 / .65); color: #ffc2ca; height: 42px; padding: 0 22px }
+.pf-btn-delete:hover:not(:disabled) { background: var(--risk); color: var(--void); border-color: var(--risk) }
+
 /* ---------- auth ---------- */
-.auth-page { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 40px 18px; position: relative; overflow: hidden }
+.auth-page { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 72px 18px 48px; position: relative; overflow: hidden }
 .aurora-lite { position: absolute; inset: auto -20% -60% -20%; height: 90%; background: radial-gradient(ellipse at 50% 100%, rgb(127 180 255 / .35), rgb(67 38 201 / .35) 35%, transparent 65%); filter: blur(30px); pointer-events: none }
 .auth-logo { position: absolute; top: 18px; left: 20px }
-.auth-card { position: relative; width: min(100%, 520px); padding: 48px 32px 32px; border: 1px solid var(--line); background: linear-gradient(160deg, rgb(91 61 240 / .45), rgb(13 11 26 / .92) 70%); display: flex; flex-direction: column; gap: 22px; rotate: -1deg }
-.auth-card h1 { font: 800 clamp(44px, 7vw, 72px)/.9 var(--sans); letter-spacing: -.055em }
+.auth-card { position: relative; width: min(100%, 500px); padding: 44px 32px 30px; border: 1px solid var(--line); background: linear-gradient(160deg, rgb(91 61 240 / .45), rgb(13 11 26 / .94) 68%); display: flex; flex-direction: column; gap: 18px; rotate: -.6deg }
+.auth-card h1 { font: 800 clamp(40px, 6.5vw, 62px)/.9 var(--sans); letter-spacing: -.055em }
 .auth-card .fine { color: var(--t3) }
 .auth-card .fine a { text-decoration: underline }
 .auth-aside { position: absolute; right: 18px; bottom: -40px; font-size: 26px; rotate: -3deg }
 .auth-back { color: var(--t3); margin-top: 24px; position: relative }
 .auth-back:hover { color: #fff }
+
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: rgb(6 5 13 / .75); gap: 4px }
+.auth-tabs button { border: 0; background: none; color: var(--t2); font: 600 13px var(--sans); padding: 8px 12px; border-radius: 999px; cursor: pointer; transition: background .18s, color .18s }
+.auth-tabs button:hover { color: #fff }
+.auth-tabs button.act { background: #fff; color: var(--void) }
+
+.auth-divider { display: flex; align-items: center; gap: 12px; color: var(--t3); font-size: 11px; text-transform: uppercase; letter-spacing: .06em }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--line) }
+
+.auth-form { display: flex; flex-direction: column; gap: 14px }
+.auth-form label { display: flex; flex-direction: column; gap: 6px }
+.auth-form label > .mono { color: var(--t2) }
+.auth-pw-head { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+.auth-link { background: none; border: 0; color: var(--lilac); cursor: pointer; padding: 0; font-size: 12px; text-align: left }
+.auth-link:hover { color: #fff; text-decoration: underline }
+.auth-submit { width: 100%; height: 48px; margin-top: 4px }
+
+.pw-wrap { position: relative; display: flex; align-items: center }
+.pw-wrap .field { padding-right: 60px }
+.pw-toggle { position: absolute; right: 10px; background: none; border: 0; color: var(--t3); cursor: pointer; font-size: 11px; padding: 4px 6px }
+.pw-toggle:hover { color: #fff }
+
+.pw-meter { display: flex; align-items: center; gap: 10px; margin-top: 4px }
+.pw-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; flex: 1 }
+.pw-bars i { display: block; height: 4px; border-radius: 999px; background: var(--wash) }
+.pw-bars i.on.s-1 { background: var(--risk) }
+.pw-bars i.on.s-2 { background: var(--warn) }
+.pw-bars i.on.s-3 { background: var(--sky) }
+.pw-bars i.on.s-4 { background: var(--ok) }
+.pw-feedback { display: flex; flex-direction: column; gap: 6px; margin-top: 2px }
+.pw-checks { display: flex; gap: 6px; flex-wrap: wrap; font-size: 11px }
+.pw-checks span { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--t3) }
+.pw-checks span.ok { border-color: rgb(77 227 161 / .45); color: var(--ok); background: rgb(77 227 161 / .08) }
+.auth-setup { display: flex; flex-direction: column; gap: 12px }
+.auth-setup a { text-decoration: underline; color: #fff }
+
+/* Live code preview & local AI tester in Profile */
+.pf-code-preview { border: 1px solid var(--line); background: rgb(6 5 13 / .82); overflow: hidden }
+.pf-code-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--t2); background: rgb(255 255 255 / .03) }
+.pf-code-preview .code { padding: 12px 14px; overflow-x: auto }
+.pf-code-preview pre { margin: 0; font-family: var(--mono); line-height: 1.6; color: var(--mint) }
+.pf-code-preview code { background: none; padding: 0 }
+.pf-ai-box { padding: 14px 16px; border: 1px solid var(--line); background: rgb(255 255 255 / .02) }
+
+/* Code viewer user preferences */
+.code, .code pre, .code code { font-size: var(--code-size, 13px) }
+html[data-code-wrap="true"] .code pre, html[data-code-wrap="true"] .code code { white-space: pre-wrap; word-break: break-word }
+
+@media (max-width: 860px) {
+  .pf-layout { grid-template-columns: minmax(0, 1fr) }
+  .pf-nav { position: static; flex-direction: row; overflow-x: auto; padding-bottom: 4px }
+  .pf-tab { flex: 1 0 auto; min-width: 130px }
+  .pf-stats { grid-template-columns: repeat(2, 1fr); width: 100% }
+  .pf-grid-2 { grid-template-columns: minmax(0, 1fr) }
+  .auth-card { rotate: 0deg; padding: 36px 22px 26px }
+}
 
 /* ---------- 404 ---------- */
 .nf { display: flex; flex-direction: column; gap: 20px; align-items: flex-start; padding-top: 12vh }

@@ -18,9 +18,100 @@ function check({ data, error }) {
 export async function getProfile(userId) {
   return check(await db().from('profiles').select('*').eq('id', userId).maybeSingle());
 }
+
 export async function updateProfile(userId, patch) {
-  const { display_name, bio } = patch; // role is never sent from the client
-  return check(await db().from('profiles').update({ display_name, bio }).eq('id', userId).select().single());
+  // role is never sent from the client
+  const allowed = ['display_name', 'bio', 'avatar_url', 'github_login', 'location', 'company', 'website'];
+  const clean = {};
+  for (const k of allowed) {
+    if (patch[k] !== undefined) clean[k] = patch[k];
+  }
+  const res = await db().from('profiles').update(clean).eq('id', userId).select().single();
+  if (res.error && /column|schema cache/i.test(res.error.message)) {
+    // Graceful fallback if 002_profile_and_account.sql has not been applied yet
+    const core = {};
+    for (const k of ['display_name', 'bio', 'avatar_url', 'github_login']) {
+      if (clean[k] !== undefined) core[k] = clean[k];
+    }
+    return check(await db().from('profiles').update(core).eq('id', userId).select().single());
+  }
+  return check(res);
+}
+
+/** Resize an image file to a square JPEG blob (max 256px) for fast avatar storage. */
+async function resizeAvatar(file, max = 256) {
+  const bitmap = await createImageBitmap(file);
+  const size = Math.min(bitmap.width, bitmap.height);
+  const sx = (bitmap.width - size) / 2;
+  const sy = (bitmap.height - size) / 2;
+  const out = Math.min(size, max);
+  const canvas = document.createElement('canvas');
+  canvas.width = out;
+  canvas.height = out;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bitmap, sx, sy, size, size, 0, 0, out, out);
+  bitmap.close?.();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+  return { blob, dataUrl };
+}
+
+/** Upload avatar to Supabase Storage `avatars` bucket; falls back to a compact data URL if storage isn't set up. */
+export async function uploadAvatar(userId, file) {
+  const client = db();
+  const { blob, dataUrl } = await resizeAvatar(file, 256);
+  if (blob) {
+    const path = `${userId}/avatar.jpg`;
+    const { error } = await client.storage.from('avatars').upload(path, blob, {
+      contentType: 'image/jpeg',
+      upsert: true,
+    });
+    if (!error) {
+      const { data } = client.storage.from('avatars').getPublicUrl(path);
+      if (data?.publicUrl) return `${data.publicUrl}?t=${Date.now()}`;
+    }
+  }
+  return dataUrl;
+}
+
+/* ---------- account stats, usage, data & deletion ---------- */
+export async function getAccountStats() {
+  const client = db();
+  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const [savedRes, recentAiRes, totalAiRes] = await Promise.all([
+    client.from('saved_repos').select('id, is_favorite'),
+    client.from('ai_usage').select('id, kind, created_at').gte('created_at', since).order('created_at', { ascending: false }),
+    client.from('ai_usage').select('id', { count: 'exact', head: true }),
+  ]);
+  const saved = savedRes.data || [];
+  const recentAi = recentAiRes.data || [];
+  const byKind = {};
+  for (const row of recentAi) byKind[row.kind] = (byKind[row.kind] || 0) + 1;
+  return {
+    savedCount: saved.length,
+    favoriteCount: saved.filter((s) => s.is_favorite).length,
+    aiToday: recentAi.length,
+    aiTotal: totalAiRes.count ?? recentAi.length,
+    aiByKind: byKind,
+  };
+}
+
+export async function listAiUsage(limit = 200) {
+  return check(await db().from('ai_usage').select('id, kind, created_at').order('created_at', { ascending: false }).limit(limit));
+}
+
+export async function clearSavedRepos(userId) {
+  return check(await db().from('saved_repos').delete().eq('user_id', userId));
+}
+
+export async function deleteOwnAccount() {
+  const { error } = await db().rpc('delete_own_account');
+  if (error) {
+    if (/function .*delete_own_account/i.test(error.message)) {
+      throw new AppError('config', 'Account deletion requires running supabase/migrations/002_profile_and_account.sql in your Supabase SQL editor.');
+    }
+    throw new AppError('db', error.message);
+  }
 }
 
 /* ---------- repos (shared cache of GitHub metadata) ---------- */

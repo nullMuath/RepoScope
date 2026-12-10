@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 
-/** Avatar button with Profile / Library / Sign out. Shows "Sign in" when signed out. */
+/** Avatar button with Workspace / Library / Profile / Sign out. Shows "Sign in" when signed out. */
 export default function UserMenu() {
-  const { user, avatarUrl, displayName, signOut } = useAuth();
+  const { user, avatarUrl, displayName, githubLogin, email, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const navigate = useNavigate();
@@ -20,19 +20,26 @@ export default function UserMenu() {
 
   if (!user) return <Link className="btn" to="/login">Sign in</Link>;
 
+  const sub = githubLogin ? `@${githubLogin}` : email || '';
+
   return (
     <div className="umenu" ref={ref}>
       <button className="avatar-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        {avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{displayName[0]}</span>}
+        {avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{(displayName[0] || '?').toUpperCase()}</span>}
         <span className="sr-only">Account menu</span>
       </button>
       {open && (
         <div className="umenu-pop" role="menu">
-          <p className="mono umenu-who">{displayName}</p>
-          <Link role="menuitem" to="/dashboard" onClick={() => setOpen(false)}>Dashboard</Link>
+          <div className="umenu-who">
+            <p className="umenu-name">{displayName}</p>
+            {sub && <p className="mono muted">{sub}</p>}
+          </div>
+          <Link role="menuitem" to="/dashboard" onClick={() => setOpen(false)}>Home</Link>
           <Link role="menuitem" to="/library" onClick={() => setOpen(false)}>Library</Link>
-          <Link role="menuitem" to="/profile" onClick={() => setOpen(false)}>Profile</Link>
-          <button role="menuitem" onClick={async () => { setOpen(false); await signOut(); navigate('/'); }}>Sign out</button>
+          <Link role="menuitem" to="/profile" onClick={() => setOpen(false)}>Profile &amp; Settings</Link>
+          <button role="menuitem" className="umenu-signout" onClick={async () => { setOpen(false); await signOut(); navigate('/'); }}>
+            Sign out
+          </button>
         </div>
       )}
     </div>
