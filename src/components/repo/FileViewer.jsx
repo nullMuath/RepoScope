@@ -204,7 +204,20 @@ export default function FileViewer({
         )}
 
         {isMd && state.text != null && viewMode === 'preview' && (
-          <article className="md-body viewer-md" dangerouslySetInnerHTML={{ __html: markdownHtml }} />
+          <article
+            className="md-body viewer-md"
+            onClick={(e) => {
+              const a = e.target.closest?.('a[href^="#"]');
+              if (!a) return;
+              const id = decodeURIComponent(a.getAttribute('href').slice(1));
+              const target = [...e.currentTarget.querySelectorAll('[id]')].find((el) => el.id === id || el.id.toLowerCase() === id.toLowerCase());
+              if (target) {
+                e.preventDefault();
+                target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }
+            }}
+            dangerouslySetInnerHTML={{ __html: markdownHtml }}
+          />
         )}
 
         {lines && (viewMode === 'code' || (!isMd && !(isSvg && !repo.private))) && (
