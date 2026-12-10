@@ -715,33 +715,45 @@ html[data-code-wrap="true"] .code pre, html[data-code-wrap="true"] .code code { 
 .sg-chat-chips { display: flex; flex-direction: column; gap: 7px; align-items: flex-start }
 .sg-chat-chips .ask-chip { width: 100%; font-size: 12.5px; padding: 7px 10px }
 
-.sg-link { stroke: rgb(127 180 255 / .22); stroke-width: 1.1; transition: opacity .25s, stroke .25s }
-.sg-link.is-hot { stroke: var(--lilac); stroke-width: 1.8; stroke-opacity: .95 }
+.sg-link { fill: none; stroke: rgb(148 163 184 / .28); stroke-width: 1.25; transition: opacity .25s, stroke .25s, stroke-width .25s }
+.sg-link.is-dense { stroke: rgb(148 163 184 / .13); stroke-width: 1 }
+.sg-link.is-hot { stroke: var(--lilac); stroke-width: 2; stroke-opacity: .95 }
 .sg-link.is-dim { opacity: .07 }
 
 .sg-node { transition: opacity .25s }
-.sg-node.is-dim { opacity: .15 }
-.sg-node .sg-halo { stroke: rgb(255 255 255 / .12); stroke-width: 1; opacity: .5 }
+.sg-node.is-dim { opacity: .14 }
+.sg-node .sg-halo { stroke: rgb(255 255 255 / .12); stroke-width: 1; opacity: .45 }
+.sg-node.is-entry .sg-halo { stroke: rgb(255 255 255 / .42); stroke-width: 1.4; opacity: .85 }
+.sg-node .sg-entry-pulse { stroke-width: 1.6; opacity: .55; transform-box: fill-box; transform-origin: center; animation: sg-pulse 2.8s ease-in-out infinite }
 .sg-node .sg-ring { stroke: transparent; stroke-width: 2 }
-.sg-node.is-focus .sg-halo { stroke: #fff; stroke-width: 2; opacity: 1 }
+.sg-node.is-focus .sg-halo { stroke: #fff; stroke-width: 2.2; opacity: 1 }
 .sg-node.is-focus .sg-ring { stroke: var(--lilac); stroke-dasharray: 4 4; animation: sg-spin 9s linear infinite }
 .sg-node.is-dead .sg-dot { fill: var(--risk) !important }
 .sg-node.is-dead .sg-halo { stroke: var(--risk); stroke-width: 1.8; opacity: .9 }
-.sg-label { fill: rgb(255 255 255 / .78); font: 400 10.5px var(--mono); pointer-events: none; user-select: none }
+.sg-label { fill: rgb(255 255 255 / .84); font: 400 10.5px var(--mono); pointer-events: none; user-select: none; paint-order: stroke; stroke: var(--void); stroke-width: 3.5px; stroke-linejoin: round }
+.sg-node.is-entry .sg-label { fill: #fff; font-weight: 600 }
 .sg-node.is-focus .sg-label { fill: #fff; font-weight: 600 }
 @keyframes sg-spin { to { transform: rotate(360deg) } }
+@keyframes sg-pulse { 0%, 100% { transform: scale(1); opacity: .55 } 50% { transform: scale(1.24); opacity: .15 } }
 
 .sg-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; box-shadow: 0 0 8px var(--ok) }
 .sg-pill { position: absolute; top: 14px; left: 16px; z-index: 4; display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgb(10 8 22 / .84); backdrop-filter: blur(10px); border: 1px solid var(--line); font-size: 12px; color: var(--t2); pointer-events: none; max-width: calc(100% - 32px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .sg-pill-sep { color: var(--sky) }
 
 /* Floating Guided Tour card ON TOP OF THE GRAPH */
-.sg-tour { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 6; width: min(680px, calc(100% - 32px)); padding: 14px 18px; border: 1px solid rgb(199 155 255 / .5); background: linear-gradient(135deg, rgb(28 18 68 / .92), rgb(10 8 22 / .94)); backdrop-filter: blur(14px); box-shadow: 0 18px 50px rgb(0 0 0 / .65); display: flex; flex-direction: column; gap: 10px }
-.sg-tour-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 4px }
+.sg-tour { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 6; width: min(680px, calc(100% - 32px)); max-height: calc(100% - 80px); padding: 14px 18px; border: 1px solid rgb(199 155 255 / .5); background: linear-gradient(135deg, rgb(28 18 68 / .92), rgb(10 8 22 / .94)); backdrop-filter: blur(14px); box-shadow: 0 18px 50px rgb(0 0 0 / .65); display: flex; flex-direction: column; gap: 10px }
+.sg-tour .tour-desc { min-height: 2.8em; max-height: min(26vh, 180px); overflow-y: auto; padding-right: 4px }
+.sg-tour-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 4px; flex-shrink: 0 }
 
-.sg-legend-pill { position: absolute; bottom: 14px; left: 16px; z-index: 4; display: flex; flex-wrap: wrap; gap: 10px 14px; padding: 7px 14px; border-radius: 999px; background: rgb(10 8 22 / .84); backdrop-filter: blur(10px); border: 1px solid var(--line); font-size: 11px; color: var(--t2) }
-.sg-legend-pill span { display: inline-flex; align-items: center; gap: 6px }
-.sg-legend-pill i { width: 8px; height: 8px; border-radius: 50% }
+.sg-legend-pill { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 5; display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 2px 6px; padding: 4px 10px; border-radius: 999px; background: rgb(10 8 22 / .86); backdrop-filter: blur(10px); border: 1px solid var(--line); font-size: 10px; color: var(--t2); max-width: calc(100% - 410px); overflow-x: auto; scrollbar-width: none; white-space: nowrap }
+.sg-legend-pill::-webkit-scrollbar { display: none }
+.sg-legend-pill span, .sg-leg-btn { display: inline-flex; align-items: center; gap: 5px; flex: none }
+.sg-legend-pill i { width: 6px; height: 6px; border-radius: 50%; flex: none }
+.sg-leg-btn { background: none; border: 0; padding: 2px 5px; border-radius: 999px; color: var(--t2); font: inherit; cursor: pointer; transition: background .15s, color .15s }
+.sg-leg-btn:hover { background: rgb(255 255 255 / .08); color: #fff }
+.sg-leg-btn.act { background: rgb(255 255 255 / .16); color: #fff }
+.sg-leg-entry { padding-left: 7px; border-left: 1px solid var(--line); color: #fff }
+.sg-entry-dot { width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 7px 1.5px rgb(199 155 255 / .9) }
 
 .sg-zoom-bar { position: absolute; bottom: 14px; right: 16px; z-index: 4; display: inline-flex; gap: 6px; padding: 4px; border-radius: 999px; background: rgb(10 8 22 / .84); backdrop-filter: blur(10px); border: 1px solid var(--line) }
 .sg-zoom-bar button { min-width: 30px; height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: rgb(255 255 255 / .04); color: #fff; font: 400 13px var(--mono); cursor: pointer }
@@ -1054,6 +1066,166 @@ html[data-code-wrap="true"] .code pre, html[data-code-wrap="true"] .code code { 
 .sg-ask-foot { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--line); background: rgb(6 5 14 / .92) }
 .sg-qchips { display: flex; flex-wrap: wrap; gap: 6px }
 .sg-qchips .ask-chip { width: auto; font-size: 11.5px; padding: 5px 10px; border-radius: 999px }
+
+/* Repo Q&A & Trace History tab inside the right inspector panel */
+.sg-repo-panel > .sg-tabs { margin-top: 12px }
+.sg-trace-pane { gap: 12px }
+.sg-trace-list { display: flex; flex-direction: column; gap: 10px }
+.sg-trace-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgb(255 255 255 / .025);
+  transition: border-color .15s, background .15s;
+}
+.sg-trace-card.is-active {
+  border-color: rgb(199 155 255 / .48);
+  background: linear-gradient(155deg, rgb(91 61 240 / .16), rgb(255 255 255 / .03));
+}
+.sg-trace-card.is-loading { align-items: center; padding: 18px 12px }
+.sg-trace-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px }
+.sg-trace-q { font-size: 13px; line-height: 1.4; color: #fff; font-weight: 600 }
+.sg-trace-del {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--t3);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 6px;
+}
+.sg-trace-del:hover { color: #fff; background: rgb(255 255 255 / .08) }
+.sg-trace-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 10.5px; color: var(--t3) }
+.sg-trace-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / .06);
+  color: var(--t2);
+}
+.sg-trace-badge.is-ai {
+  background: rgb(199 155 255 / .16);
+  color: var(--lilac);
+}
+.sg-trace-ans { font-size: 12.5px; line-height: 1.5; color: var(--t2) }
+.sg-trace-ans p { margin: 0 }
+.sg-trace-stops {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+}
+.sg-trace-stops button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgb(255 255 255 / .06);
+  background: rgb(255 255 255 / .02);
+  color: var(--t1);
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color .15s, background .15s;
+}
+.sg-trace-stops button:hover { border-color: rgb(199 155 255 / .35); background: rgb(255 255 255 / .05) }
+.sg-trace-stops button.is-cur { border-color: var(--lilac); background: rgb(199 155 255 / .14); color: #fff }
+.sg-stop-num {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgb(199 155 255 / .2);
+  color: var(--lilac);
+}
+.sg-stop-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.sg-stop-role { font-size: 10px; color: var(--t3); flex: none }
+.sg-trace-actions { display: flex; justify-content: flex-end; gap: 6px; padding-top: 2px }
+
+/* Graph Inspector v3: rich overview metrics, file-type bar, entry beacons, visual flow card */
+.sg-head-role { display: inline-flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: .08em }
+.sg-role-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--sky)); flex: none }
+.sg-role-dot.is-entry { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--sky)) 28%, transparent), 0 0 10px var(--c, var(--sky)) }
+.sg-ext.is-entry { box-shadow: 0 0 24px color-mix(in srgb, var(--c) 50%, transparent), inset 0 0 12px color-mix(in srgb, #fff 20%, transparent) }
+
+.sg-ov-metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px }
+.sg-ov-metric { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgb(255 255 255 / .03); display: flex; flex-direction: column; gap: 2px }
+.sg-ov-metric b { font: 800 22px/1 var(--sans); letter-spacing: -.03em; color: #fff }
+.sg-ov-metric span { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--t3) }
+.sg-ov-metric.accent-entry { border-color: rgb(199 155 255 / .38); background: linear-gradient(135deg, rgb(91 61 240 / .2), rgb(255 255 255 / .02)) }
+
+.sg-ov-sec { display: flex; flex-direction: column; gap: 9px }
+.sg-sec-row { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.sg-sec-hint { font-size: 10px; color: var(--t3) }
+.sg-clear-link { background: none; border: 0; padding: 0; font-size: 10.5px; color: var(--lilac); cursor: pointer }
+.sg-clear-link:hover { color: #fff }
+
+.sg-type-bar { display: flex; gap: 3px; height: 8px; border-radius: 999px; overflow: hidden; background: rgb(255 255 255 / .06) }
+.sg-type-seg { border: 0; padding: 0; height: 100%; cursor: pointer; transition: opacity .18s, filter .18s }
+.sg-type-seg:hover { filter: brightness(1.18) }
+.sg-type-seg.dim { opacity: .25 }
+.sg-type-pills { display: flex; flex-wrap: wrap; gap: 5px }
+.sg-type-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line); background: rgb(255 255 255 / .03); color: var(--t2); font-size: 11px; cursor: pointer; transition: border-color .15s, background .15s, color .15s }
+.sg-type-pill i { width: 7px; height: 7px; border-radius: 50%; flex: none }
+.sg-type-pill b { color: #fff; font-weight: 500 }
+.sg-type-pill:hover { border-color: rgb(255 255 255 / .35); color: #fff }
+.sg-type-pill.act { border-color: var(--lilac); background: rgb(91 61 240 / .24); color: #fff }
+
+.sg-entry-list { list-style: none; display: flex; flex-direction: column; gap: 6px }
+.sg-entry-list button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: linear-gradient(135deg, rgb(91 61 240 / .14), rgb(255 255 255 / .03)); border: 1px solid rgb(199 155 255 / .3); color: #fff; cursor: pointer; text-align: left; font-size: 12px; transition: border-color .15s, background .15s }
+.sg-entry-list button:hover { border-color: var(--lilac); background: rgb(91 61 240 / .24) }
+.sg-entry-io { font-size: 11px; color: var(--t2); flex: none }
+.sg-entry-beacon { width: 8px; height: 8px; border-radius: 50%; background: #fff !important; box-shadow: 0 0 0 2px var(--c, var(--lilac)), 0 0 10px var(--c, var(--lilac)); flex: none }
+
+.sg-hub-list button { flex-direction: column; align-items: stretch; gap: 7px; border-radius: 8px; padding: 8px 10px }
+.sg-hub-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100% }
+.sg-hub-meter { width: 100%; height: 4px; border-radius: 999px; background: rgb(255 255 255 / .07); overflow: hidden }
+.sg-hub-meter i { display: block; height: 100%; border-radius: 999px; opacity: .85 }
+
+.sg-ov-foot { margin-top: auto; padding-top: 6px }
+
+.sg-flow-card { margin: 0 16px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgb(255 255 255 / .03); display: flex; flex-direction: column; gap: 8px; flex: none }
+.sg-flow-viz { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.sg-flow-end { display: flex; flex-direction: column; gap: 1px }
+.sg-flow-end.right { align-items: flex-end; text-align: right }
+.sg-flow-end b { font: 800 20px/1 var(--sans); color: #fff; letter-spacing: -.03em }
+.sg-flow-end span { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--t3) }
+.sg-flow-mid { display: inline-flex; align-items: center; gap: 8px; color: var(--t3) }
+.sg-flow-arrow { font-size: 12px; opacity: .7 }
+.sg-flow-node { width: 12px; height: 12px; border-radius: 50%; background: var(--c, var(--sky)); box-shadow: 0 0 12px color-mix(in srgb, var(--c, var(--sky)) 65%, transparent) }
+.sg-flow-node.is-entry { background: #fff; box-shadow: 0 0 0 3px var(--c, var(--lilac)), 0 0 14px var(--c, var(--lilac)) }
+.sg-flow-bar { display: flex; gap: 2px; height: 5px; border-radius: 999px; overflow: hidden; background: rgb(255 255 255 / .08) }
+.sg-flow-bar .in { background: var(--lilac); border-radius: 999px }
+.sg-flow-bar .out { background: var(--sky); border-radius: 999px }
+.sg-flow-meta { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--t3) }
+
+.sg-sym-list { display: flex; flex-wrap: wrap; gap: 5px }
+.sg-sym-chip { font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid rgb(127 180 255 / .24); background: rgb(127 180 255 / .08); color: #dbeafe; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+
+.sg-row-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden }
+.sg-row-label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.sg-row-label em { font-style: normal; color: var(--t3) }
+.sg-row-dot { width: 7px; height: 7px; border-radius: 50%; flex: none }
+.sg-row-dot.is-entry { background: #fff !important; box-shadow: 0 0 0 2px var(--c, var(--lilac)), 0 0 7px var(--c, var(--lilac)) }
+
+.sg-chat-bar { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; color: var(--t3); padding-bottom: 4px; border-bottom: 1px solid rgb(255 255 255 / .07) }
+.sg-chat-empty { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 }
+.sg-chat-empty code { color: #fff; font-family: var(--mono); font-size: 12px }
+.sg-chat-starters { display: flex; flex-direction: column; gap: 7px }
+.sg-starter-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: rgb(255 255 255 / .03); color: #eceaf8; font: 500 12.5px var(--sans); text-align: left; cursor: pointer; transition: border-color .15s, background .15s, transform .15s }
+.sg-starter-btn:hover { border-color: var(--lilac); background: rgb(91 61 240 / .16); transform: translateX(2px) }
+.sg-starter-btn > span:last-child { color: var(--lilac); flex: none }
 
 /* Graph: "Ask the repo" bar + ordered flow overlay */
 .sg-ask-repo { position: absolute; bottom: 16px; left: 50%; translate: -50% 0; z-index: 6; width: min(600px, calc(100% - 520px)); min-width: 320px; display: flex; flex-direction: column; gap: 8px; align-items: stretch }

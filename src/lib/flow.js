@@ -42,7 +42,7 @@ const roleOf = (n) => {
   const p = n.path.toLowerCase();
   if (n.isTest) return 'Test';
   if (/(^|\/)\.env|(^|\/)(config|settings)|\.config\./.test(p)) return 'Config';
-  if (/(^|\/)(pages?|views?|screens?|routes?|components?|ui)(\/|$)|\.(jsx|tsx|vue|svelte)$/.test(p)) return 'UI';
+  if (/(^|\/)(pages?|views?|screens?|routes?|components?|ui|controllers?|widgets?|activities|fragments)(\/|$)|\.(jsx|tsx|vue|svelte|astro|fxml|xaml|razor|cshtml|erb|hbs|pug|twig)$/.test(p)) return 'UI';
   if (/(context|store|state|reducer|atom|hooks?)/.test(p)) return 'State';
   if (/(api|client|service|supabase|db|database|fetch|model|server)/.test(p)) return 'Data';
   if (n.isEntry) return 'Entry';

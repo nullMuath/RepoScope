@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom';
 import * as d3 from 'd3';
 import { analyzeRepoGraph } from '../../lib/analyzer';
 import { getExt } from '../../lib/highlight';
-import { num } from '../../lib/format';
+import { ago, num } from '../../lib/format';
 import { getFileText } from '../../services/github';
-import { askAboutFile, askRepoFlow, demoAskAboutFile } from '../../services/ai';
+import { askAboutFile, askRepoFlow, demoAskAboutFile, getLocalAiStatus } from '../../services/ai';
 import { localFlow, rankFiles } from '../../lib/flow';
 import { friendly } from '../../services/errors';
 import { useAuth } from '../../hooks/useAuth';
@@ -14,15 +14,30 @@ import { Spinner } from '../ui/Spinner';
 import EmptyState from '../ui/EmptyState';
 
 const LANG_COLORS = {
-  TypeScript: '#6ea8fe',
-  JavaScript: '#ffc65c',
-  CSS: '#c79bff',
-  HTML: '#ff7a8a',
-  JSON: '#4de3a1',
-  Python: '#7fb4ff',
-  Other: '#9a97b0',
+  React: '#38bdf8',
+  TypeScript: '#60a5fa',
+  JavaScript: '#fbbf24',
+  Python: '#34d399',
+  Java: '#f87171',
+  Kotlin: '#a78bfa',
+  'C#': '#818cf8',
+  'C/C++': '#38bdf8',
+  Go: '#22d3ee',
+  Rust: '#f97316',
+  Ruby: '#fb7185',
+  PHP: '#a78bfa',
+  Swift: '#fb923c',
+  Dart: '#38bdf8',
+  Shell: '#4ade80',
+  SQL: '#c084fc',
+  UI: '#fb7185',
+  Styles: '#c084fc',
+  HTML: '#fb7185',
+  Config: '#2dd4bf',
+  Test: '#fb923c',
+  Other: '#94a3b8',
 };
-const FOLDER_PALETTE = ['#c79bff', '#7fb4ff', '#d9f7ee', '#4de3a1', '#ffb347', '#7c8cff', '#ff7a8a', '#ffe3a8'];
+const FOLDER_PALETTE = ['#c084fc', '#38bdf8', '#34d399', '#fbbf24', '#fb7185', '#60a5fa', '#2dd4bf', '#fb923c'];
 
 const GRAPH_PROMPTS = [
   'Walk me through how it works',
@@ -30,18 +45,131 @@ const GRAPH_PROMPTS = [
   'Spot any bugs or edge cases',
 ];
 
-function langOf(path) {
+const REPO_ASK_PROMPTS = [
+  'How does the app start?',
+  'Where is the main logic?',
+  'How are files organized?',
+];
+
+const TRACE_STORAGE_PREFIX = 'rs_repo_traces_v1:';
+const MAX_TRACE_HISTORY = 30;
+
+function traceStorageKey(owner, name, commitSha) {
+  return `${TRACE_STORAGE_PREFIX}${String(owner || '').toLowerCase()}/${String(name || '').toLowerCase()}@${String(commitSha || '')}`;
+}
+
+function readTraceHistory(owner, name, commitSha) {
+  if (!owner || !name || !commitSha) return [];
+  try {
+    const raw = localStorage.getItem(traceStorageKey(owner, name, commitSha));
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter((x) => x && x.question && Array.isArray(x.stops)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeTraceHistory(owner, name, commitSha, items) {
+  if (!owner || !name || !commitSha) return;
+  try {
+    localStorage.setItem(traceStorageKey(owner, name, commitSha), JSON.stringify(items.slice(0, MAX_TRACE_HISTORY)));
+  } catch { /* ignore storage quota errors */ }
+}
+
+function fileTypeOf(nodeOrPath) {
+  const path = typeof nodeOrPath === 'string' ? nodeOrPath : nodeOrPath?.path || '';
+  const isTest = typeof nodeOrPath === 'object' ? nodeOrPath?.isTest : false;
+  const isConfig = typeof nodeOrPath === 'object' ? nodeOrPath?.isConfig : false;
+  if (isTest) return 'Test';
+  const base = (path.split('/').pop() || '').toLowerCase();
   const ext = getExt(path);
-  if (['ts', 'tsx', 'mts', 'cts'].includes(ext)) return 'TypeScript';
-  if (['js', 'jsx', 'mjs', 'cjs'].includes(ext)) return 'JavaScript';
-  if (['css', 'scss', 'sass'].includes(ext)) return 'CSS';
-  if (['html', 'htm'].includes(ext)) return 'HTML';
-  if (ext === 'json') return 'JSON';
-  if (ext === 'py') return 'Python';
+  if (isConfig || ['json', 'toml', 'yaml', 'yml', 'ini', 'cmake', 'mk', 'tf', 'tfvars', 'hcl', 'nix'].includes(ext)
+    || /^(dockerfile|makefile|cmakelists\.txt|gemfile|rakefile|justfile|procfile)/.test(base)) return 'Config';
+  if (['tsx', 'jsx', 'vue', 'svelte', 'astro'].includes(ext)) return 'React';
+  if (['ts', 'mts', 'cts'].includes(ext)) return 'TypeScript';
+  if (['js', 'mjs', 'cjs', 'coffee'].includes(ext)) return 'JavaScript';
+  if (['py', 'pyw', 'pyi'].includes(ext)) return 'Python';
+  if (['java', 'groovy', 'gradle', 'scala', 'sc', 'clj', 'cljs', 'cljc'].includes(ext)) return 'Java';
+  if (['kt', 'kts'].includes(ext)) return 'Kotlin';
+  if (['cs', 'fs', 'fsx', 'vb'].includes(ext)) return 'C#';
+  if (['c', 'h', 'cc', 'cpp', 'cxx', 'hh', 'hpp', 'hxx', 'm', 'mm', 'ino', 'zig', 'nim', 'v', 'd'].includes(ext)) return 'C/C++';
+  if (ext === 'go') return 'Go';
+  if (ext === 'rs') return 'Rust';
+  if (['rb', 'rake', 'erb'].includes(ext)) return 'Ruby';
+  if (['php', 'phtml'].includes(ext)) return 'PHP';
+  if (ext === 'swift') return 'Swift';
+  if (ext === 'dart') return 'Dart';
+  if (['sh', 'bash', 'zsh', 'fish', 'ps1', 'psm1', 'bat', 'cmd', 'awk'].includes(ext)) return 'Shell';
+  if (['sql', 'prisma', 'graphql', 'gql', 'proto'].includes(ext)) return 'SQL';
+  if (['fxml', 'xaml', 'razor', 'cshtml', 'ejs', 'hbs', 'pug', 'twig'].includes(ext)) return 'UI';
+  if (['css', 'scss', 'sass', 'less', 'styl'].includes(ext)) return 'Styles';
+  if (['html', 'htm', 'xml'].includes(ext)) return 'HTML';
   return 'Other';
 }
 
-const nodeRadius = (n) => 5.5 + Math.sqrt(n.fanIn || 0) * 4.2 + (n.isEntry ? 2 : 0);
+function extractSymbols(text, path) {
+  if (!text) return [];
+  const ext = getExt(path);
+  const found = [];
+  if (['py', 'pyw', 'pyi'].includes(ext)) {
+    for (const m of text.matchAll(/^(?:async\s+def|def|class)\s+([A-Za-z][A-Za-z0-9_]*)/gm)) {
+      if (!m[1].startsWith('_')) found.push(m[1]);
+    }
+  } else if (['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'mts', 'cts', 'vue', 'svelte', 'astro'].includes(ext)) {
+    for (const m of text.matchAll(/export\s+(?:default\s+)?(?:async\s+)?(?:function|const|let|class|type|interface)\s+([A-Za-z0-9_]+)/g)) {
+      found.push(m[1]);
+    }
+  } else if (['java', 'kt', 'kts', 'scala', 'groovy', 'cs'].includes(ext)) {
+    for (const m of text.matchAll(/(?:public|protected|open|internal|data|sealed|abstract)?\s*(?:class|interface|enum|record|object|struct|trait)\s+([A-Z][A-Za-z0-9_]*)/g)) {
+      found.push(m[1]);
+    }
+    for (const m of text.matchAll(/^\s*(?:public|protected)\s+(?:static\s+)?(?:synchronized\s+)?(?:async\s+)?[\w<>[\],\s]+\s+([a-z][A-Za-z0-9_]*)\s*\(/gm)) {
+      if (!['if', 'for', 'while', 'switch', 'catch', 'return'].includes(m[1])) found.push(m[1]);
+    }
+  } else if (ext === 'go') {
+    for (const m of text.matchAll(/^(?:func\s+(?:\([^)]+\)\s+)?|type\s+)([A-Z][A-Za-z0-9_]*)/gm)) {
+      found.push(m[1]);
+    }
+  } else if (ext === 'rs') {
+    for (const m of text.matchAll(/^\s*pub\s+(?:async\s+)?(?:fn|struct|enum|trait|mod)\s+([A-Za-z0-9_]+)/gm)) {
+      found.push(m[1]);
+    }
+  } else if (['c', 'h', 'cc', 'cpp', 'cxx', 'hh', 'hpp', 'hxx', 'm', 'mm'].includes(ext)) {
+    for (const m of text.matchAll(/^\s*(?:class|struct|enum|namespace)\s+([A-Za-z_][A-Za-z0-9_]*)/gm)) {
+      found.push(m[1]);
+    }
+  } else if (['rb', 'rake'].includes(ext)) {
+    for (const m of text.matchAll(/^\s*(?:class|module|def)\s+([A-Za-z_][A-Za-z0-9_!?]*)/gm)) {
+      found.push(m[1]);
+    }
+  } else if (['php', 'phtml'].includes(ext)) {
+    for (const m of text.matchAll(/(?:class|interface|trait|enum|function)\s+([A-Za-z_][A-Za-z0-9_]*)/g)) {
+      if (!m[1].startsWith('__')) found.push(m[1]);
+    }
+  } else if (['swift', 'dart'].includes(ext)) {
+    for (const m of text.matchAll(/^\s*(?:public|open|abstract|final)?\s*(?:class|struct|protocol|enum|mixin|extension|actor|func)\s+([A-Za-z_][A-Za-z0-9_]*)/gm)) {
+      found.push(m[1]);
+    }
+  } else if (['ex', 'exs'].includes(ext)) {
+    for (const m of text.matchAll(/^\s*(?:defmodule|def)\s+([A-Za-z_][A-Za-z0-9_.]*)/gm)) {
+      found.push(m[1]);
+    }
+  }
+  return [...new Set(found)].slice(0, 8);
+}
+
+function nodeRoleLabel(node) {
+  if (!node) return '';
+  if (node.isEntry) return 'Entry Point';
+  if (node.isTest) return 'Test Suite';
+  if (node.isConfig) return 'Config';
+  if (node.isDead) return 'Unlinked';
+  if (node.fanIn >= 3) return 'Core Hub';
+  return 'Module';
+}
+
+const nodeRadius = (n) => 6 + Math.sqrt(n.fanIn || 0) * 3.8 + (n.isEntry ? 3 : 0);
 
 /** Render AI text with inline `code`, **bold**, *italic*, and clickable [[file/path]] chips. */
 function RichInline({ text, onPickPath }) {
@@ -84,21 +212,28 @@ const HOT_PRELOAD = { demo: 5, live: 3 }; // most-imported files whose summaries
 function instantBrief(node, text) {
   const name = node.name;
   const dir = node.folder;
-  const exportsList = [...(text || '').matchAll(/export\s+(?:default\s+)?(?:async\s+)?(?:function|const|let|class|type|interface)\s+([A-Za-z0-9_]+)/g)]
-    .map((m) => m[1]);
-  const uniq = [...new Set(exportsList)].slice(0, 4);
+  const uniq = extractSymbols(text, node.path).slice(0, 4);
 
   let role = `Module in ${dir}`;
-  if (name === 'package.json') role = 'Package manifest defining scripts, entry points, and dependencies';
-  else if (node.path.includes('vanilla')) role = 'Core framework-agnostic store engine (state, setState, getState, subscribe)';
-  else if (node.path.includes('react')) role = 'React hook bindings bridging the store via useSyncExternalStore';
-  else if (node.path.includes('middleware')) role = 'Store middleware layer wrapping state updates with extra behavior';
-  else if (name.startsWith('index.')) role = `Public entry point re-exporting ${dir}’s API`;
-  else if (node.isTest) role = 'Automated test suite verifying behavior and edge cases';
-  else if (node.isDead) role = 'Currently unimported by other source files in this graph';
-  else if (node.fanIn >= 3) role = `Core hub imported by ${node.fanIn} other files across the repo`;
+  if (/^(package\.json|pom\.xml|build\.gradle(\.kts)?|Cargo\.toml|go\.mod|pyproject\.toml|composer\.json|Gemfile|pubspec\.yaml|CMakeLists\.txt|Makefile)$/i.test(name)) {
+    role = 'Project manifest defining build configuration, entry points, and dependencies';
+  } else if (/^Dockerfile/i.test(name) || /^(docker-)?compose\.ya?ml$/i.test(name)) {
+    role = 'Container configuration defining how the app is built and run';
+  } else if (/\.(fxml|xaml)$/i.test(name)) {
+    role = `UI layout definition in ${dir}`;
+  } else if (node.isEntry) {
+    role = `Entry point initializing and wiring together ${dir}`;
+  } else if (node.isTest) {
+    role = 'Automated test suite verifying behavior and edge cases';
+  } else if (node.isConfig) {
+    role = `Configuration file in ${dir}`;
+  } else if (node.isDead) {
+    role = 'Currently unimported by other source files in this graph';
+  } else if (node.fanIn >= 3) {
+    role = `Core hub imported by ${node.fanIn} other files across the repo`;
+  }
 
-  const expStr = uniq.length ? ` Exposes ${uniq.map((e) => `\`${e}\``).join(', ')}.` : '';
+  const expStr = uniq.length ? ` Defines ${uniq.map((e) => `\`${e}\``).join(', ')}.` : '';
   return `${role}.${expStr}`;
 }
 
@@ -134,33 +269,52 @@ export default function StarGraph({
   const [hideConfig, setHideConfig] = useState(false);
   const [graveyard, setGraveyard] = useState(false);
   const [filterText, setFilterText] = useState('');
-  const [spread, setSpread] = useState(60);
-  const [linkLen, setLinkLen] = useState(90);
+  const [activeType, setActiveType] = useState(null);
+  const [spread, setSpread] = useState(85);
+  const [linkLen, setLinkLen] = useState(125);
   const [paused, setPaused] = useState(false);
 
   const [selectedId, setSelectedId] = useState(null);
   const [hovered, setHovered] = useState(null);
 
-  // Embedded Node AI state (per selected file)
+  // Embedded Node AI state (persisted per file path across node switches)
   const [fileText, setFileText] = useState('');
   const [aiBrief, setAiBrief] = useState('');
-  const [aiMessages, setAiMessages] = useState([]);
+  const [chatByPath, setChatByPath] = useState({});
+  const [busyByPath, setBusyByPath] = useState({});
+  const [errByPath, setErrByPath] = useState({});
   const [aiInput, setAiInput] = useState('');
-  const [aiBusy, setAiBusy] = useState(false);
-  const [aiErr, setAiErr] = useState(null);
   const [sideTab, setSideTab] = useState('links'); // file panel: connections | ask AI
+  const [repoTab, setRepoTab] = useState('overview'); // repo panel: overview | ask & traces
 
-  // "Ask the repo": an ordered walk through the files a question is about
+  // "Ask the repo": an ordered walk through the files a question is about + persistent history
   const [flow, setFlow] = useState(null);
+  const [activeFlowId, setActiveFlowId] = useState(null);
   const [flowIdx, setFlowIdx] = useState(0);
   const [flowQ, setFlowQ] = useState('');
+  const [repoAskInput, setRepoAskInput] = useState('');
   const [flowBusy, setFlowBusy] = useState(false);
   const [flowErr, setFlowErr] = useState('');
+  const [repoHistory, setRepoHistory] = useState([]);
   const flowDrawRef = useRef(null);
   const flowMoved = useRef(false);
 
+  // Hydrate persistent repo Q&A / trace history for this repo + commit
+  useEffect(() => {
+    setFlow(null);
+    setActiveFlowId(null);
+    setFlowIdx(0);
+    setFlowErr('');
+    setRepoHistory(readTraceHistory(owner, name, branch?.commitSha));
+  }, [owner, name, branch?.commitSha]);
+
   // One-paragraph AI summary per file: hot files preload, niche files load when clicked.
-  const aiOn = Boolean(demo || user);
+  const [localAi, setLocalAi] = useState(false);
+  useEffect(() => {
+    getLocalAiStatus().then((s) => setLocalAi(s.configured)).catch(() => setLocalAi(false));
+  }, []);
+  const useLiveAi = Boolean(localAi || (user && !demo));
+  const aiOn = Boolean(demo || user || localAi);
   const [briefs, setBriefs] = useState({}); // path -> { status: 'loading' | 'ready' | 'error', text, hot }
   const briefReq = useRef(new Set());
 
@@ -172,6 +326,19 @@ export default function StarGraph({
     analyzeRepoGraph({ owner, name, repo, branch, tree, onProgress: setProgress, signal: ac.signal })
       .then((res) => {
         setGraph(res);
+        // If one language dominates (e.g. a Java/Python/Go repo) and there are multiple folders/packages,
+        // auto-color by folder so architectural clusters are visually distinct instead of one uniform color.
+        if (res.nodes.length >= 6 && res.folders.length >= 2) {
+          const counts = new Map();
+          for (const n of res.nodes) {
+            const t = fileTypeOf(n);
+            counts.set(t, (counts.get(t) || 0) + 1);
+          }
+          const topCount = Math.max(...counts.values());
+          setColorBy(topCount / res.nodes.length >= 0.65 ? 'folder' : 'language');
+        } else {
+          setColorBy('language');
+        }
         setStatus('ready');
       })
       .catch((e) => {
@@ -189,15 +356,6 @@ export default function StarGraph({
     return m;
   }, [graph]);
 
-  const langCounts = useMemo(() => {
-    const counts = new Map();
-    (graph?.nodes || []).forEach((n) => {
-      const l = langOf(n.path);
-      counts.set(l, (counts.get(l) || 0) + 1);
-    });
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  }, [graph]);
-
   const visible = useMemo(() => {
     if (!graph) return { nodes: [], edges: [] };
     const nodes = graph.nodes.filter((n) => {
@@ -210,6 +368,25 @@ export default function StarGraph({
     return { nodes, edges };
   }, [graph, hideTests, hideConfig]);
 
+  const langCounts = useMemo(() => {
+    const counts = new Map();
+    (visible.nodes || []).forEach((n) => {
+      const l = fileTypeOf(n);
+      counts.set(l, (counts.get(l) || 0) + 1);
+    });
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [visible.nodes]);
+
+  const entryNodes = useMemo(
+    () => (visible.nodes || []).filter((n) => n.isEntry).sort((a, b) => b.fanIn - a.fanIn || b.fanOut - a.fanOut),
+    [visible.nodes],
+  );
+
+  const nodeById = useMemo(
+    () => new Map((graph?.nodes || []).map((n) => [n.id, n])),
+    [graph],
+  );
+
   // Top hub nodes for the empty-state quick picks
   const topHubs = useMemo(
     () => [...(visible.nodes || [])].sort((a, b) => b.fanIn - a.fanIn || b.fanOut - a.fanOut).slice(0, 6),
@@ -220,14 +397,21 @@ export default function StarGraph({
   const tour = flow || tourProp;
   const tourIndex = flow ? flowIdx : tourIndexProp;
   const onTourJump = flow ? (i) => { flowMoved.current = true; setFlowIdx(Math.max(0, Math.min(flow.stops.length - 1, i))); } : onTourJumpProp;
-  const onTourClose = flow ? () => { setFlow(null); setFlowIdx(0); setSelectedId(null); } : onTourCloseProp;
+  const onTourClose = flow
+    ? () => { setFlow(null); setActiveFlowId(null); setFlowIdx(0); setSelectedId(null); }
+    : () => { setSelectedId(null); onTourCloseProp?.(); };
   const activeTourStop = tour?.stops?.[tourIndex] || null;
   const focusId = activeTourStop?.path || selectedId;
+  const prevTourRef = useRef(tour);
 
   const selectedNode = useMemo(
     () => (selectedId ? graph?.nodes.find((n) => n.id === selectedId) : null),
     [graph, selectedId],
   );
+
+  const aiMessages = selectedNode ? (chatByPath[selectedNode.path] || []) : [];
+  const aiBusy = selectedNode ? Boolean(busyByPath[selectedNode.path]) : false;
+  const aiErr = selectedNode ? (errByPath[selectedNode.path] || null) : null;
 
   const ensureBrief = useCallback(async (node, hot = false) => {
     if (!aiOn || !node || briefReq.current.has(node.path)) return;
@@ -237,7 +421,7 @@ export default function StarGraph({
       const tn = tree.nodes.get(node.path);
       const res = await getFileText(owner, name, branch.commitSha, node.path, { size: tn?.size, isPrivate: repo.private }).catch(() => null);
       const content = res?.text || '';
-      const out = demo
+      const out = !useLiveAi
         ? await demoAskAboutFile({ path: node.path, content, question: BRIEF_QUESTION, repoPaths })
         : await askAboutFile({ owner, name, commitSha: branch.commitSha, path: node.path, content, question: BRIEF_QUESTION, repoPaths, history: [] });
       const text = String(out.answer || '').replace(/\n+\s*[_*]*\(?Demo preview[\s\S]*$/i, '').trim();
@@ -245,10 +429,16 @@ export default function StarGraph({
     } catch {
       setBriefs((b) => ({ ...b, [node.path]: { status: 'error', hot } }));
     }
-  }, [aiOn, demo, owner, name, branch.commitSha, repo.private, tree, repoPaths]);
+  }, [aiOn, useLiveAi, owner, name, branch.commitSha, repo.private, tree, repoPaths]);
 
-  // new repo / commit: forget cached summaries
-  useEffect(() => { briefReq.current = new Set(); setBriefs({}); }, [owner, name, branch.commitSha]);
+  // new repo / commit: forget cached summaries and per-file chats
+  useEffect(() => {
+    briefReq.current = new Set();
+    setBriefs({});
+    setChatByPath({});
+    setBusyByPath({});
+    setErrByPath({});
+  }, [owner, name, branch.commitSha]);
 
   // preload the hot files one by one (quietly, so it never fights a click)
   useEffect(() => {
@@ -268,21 +458,15 @@ export default function StarGraph({
   // clicking any star summarizes it right away (no-op if it was already preloaded)
   useEffect(() => { if (selectedNode) ensureBrief(selectedNode, false); }, [selectedNode, ensureBrief]);
 
-  // Load file text + compute instant AI brief whenever selectedNode changes
+  // Load file text + compute instant AI brief whenever selectedNode changes (preserving per-file chat history)
   useEffect(() => {
     if (!selectedNode) {
       setFileText('');
       setAiBrief('');
-      setAiMessages([]);
       setAiInput('');
-      setAiErr(null);
       return;
     }
-    setAiMessages([]);
     setAiInput('');
-    setAiErr(null);
-    setAiBusy(false);
-    setSideTab('links');
 
     const ac = new AbortController();
     const treeNode = tree.nodes.get(selectedNode.path);
@@ -308,17 +492,22 @@ export default function StarGraph({
   }, [aiMessages, aiBusy]);
 
   const colorOf = useCallback((d) => {
-    if (colorBy === 'folder') return folderColors.get(d.folder) || '#c79bff';
+    if (colorBy === 'folder') return folderColors.get(d.folder) || '#c084fc';
     if (colorBy === 'size') {
-      if (d.fanIn >= 4) return '#ff7a8a';
-      if (d.fanIn >= 2) return '#ffb347';
-      if (d.fanIn === 1) return '#7fb4ff';
-      return '#7c8cff';
+      if (d.fanIn >= 4) return '#fb7185';
+      if (d.fanIn >= 2) return '#fbbf24';
+      if (d.fanIn === 1) return '#38bdf8';
+      return '#818cf8';
     }
-    return LANG_COLORS[langOf(d.path)] || LANG_COLORS.Other;
+    return LANG_COLORS[fileTypeOf(d)] || LANG_COLORS.Other;
   }, [colorBy, folderColors]);
 
-  const flyToNode = useCallback((id, scale = 1.42) => {
+  const fileSymbols = useMemo(
+    () => (selectedNode ? extractSymbols(fileText, selectedNode.path) : []),
+    [selectedNode, fileText],
+  );
+
+  const flyToNode = useCallback((id, scale = 1.32) => {
     const svgEl = svgRef.current;
     const zoom = zoomRef.current;
     if (!svgEl || !zoom) return;
@@ -326,10 +515,10 @@ export default function StarGraph({
     if (!target || target.x == null || target.y == null) return;
     const { width, height } = svgEl.getBoundingClientRect();
     const tx = width / 2 - target.x * scale;
-    const ty = height / 2 - target.y * scale + (tour ? 52 : 0);
+    const ty = height / 2 - target.y * scale + (tour ? 58 : 34);
     d3.select(svgEl)
       .transition()
-      .duration(650)
+      .duration(620)
       .ease(d3.easeCubicOut)
       .call(zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
   }, [tour]);
@@ -410,45 +599,128 @@ export default function StarGraph({
     setHideConfig(false);
     setGraveyard(false);
     setFilterText('');
-    setSpread(60);
-    setLinkLen(90);
+    setActiveType(null);
+    setSpread(85);
+    setLinkLen(125);
     setPaused(false);
     setSelectedId(null);
     setTimeout(fitView, 80);
   }, [fitView]);
 
+  function replayHistoryItem(item) {
+    if (!item?.stops?.length) return;
+    flowMoved.current = false;
+    setFlowIdx(0);
+    setSelectedId(null);
+    setActiveFlowId(item.id);
+    setFlow({ kind: 'flow', question: item.question, intro: item.intro, stops: item.stops });
+  }
+
+  function removeHistoryItem(id) {
+    setRepoHistory((prev) => {
+      const next = prev.filter((x) => x.id !== id);
+      writeTraceHistory(owner, name, branch?.commitSha, next);
+      return next;
+    });
+    if (activeFlowId === id) {
+      setFlow(null);
+      setActiveFlowId(null);
+      setFlowIdx(0);
+    }
+  }
+
+  function clearHistory() {
+    setRepoHistory([]);
+    writeTraceHistory(owner, name, branch?.commitSha, []);
+    if (flow) {
+      setFlow(null);
+      setActiveFlowId(null);
+      setFlowIdx(0);
+    }
+  }
+
   async function askFlow(qText) {
     const q = qText.trim();
     if (!q || flowBusy || !graph) return;
     setFlowErr('');
+
+    // Reuse an identical question already traced for this repo/commit instead of re-querying AI
+    const existing = repoHistory.find((h) => h.question.toLowerCase() === q.toLowerCase());
+    if (existing) {
+      setRepoTab('ask');
+      setFlowQ('');
+      setRepoAskInput('');
+      replayHistoryItem(existing);
+      return;
+    }
+
     setFlowBusy(true);
+    setRepoTab('ask');
+    setSelectedId(null);
     try {
       const offline = localFlow(q, graph.nodes);
-      if (!offline) { setFlowErr('No files match that. Try other words, like “login”, “settings” or “payments”.'); return; }
+      if (!offline && !useLiveAi) {
+        setFlowErr('No files match that. Try other words, like “start”, “config”, or a filename.');
+        return;
+      }
       let result = offline;
-      if (aiOn && !demo) {
+      let mode = 'local';
+      if (useLiveAi) {
         try {
-          // send the likely files with the lines that matched, so the model answers from real code
+          // Send likely files with matching lines (or top entries/hubs for broad architectural questions)
           const { all, ranked } = rankFiles(q, graph.nodes);
-          const top = ranked.slice(0, 8);
+          const fallbackNodes = [...graph.nodes]
+            .filter((n) => !n.isTest)
+            .sort((a, b) => Number(b.isEntry) - Number(a.isEntry) || (b.fanIn + b.fanOut) - (a.fanIn + a.fanOut))
+            .slice(0, 8)
+            .map((node) => ({ node }));
+          const top = ranked.length ? ranked.slice(0, 8) : fallbackNodes;
           const picked = new Set(top.map((r) => r.node.path));
           const candidates = await Promise.all(top.map(async ({ node }) => {
             const tn = tree.nodes.get(node.path);
             const res = await getFileText(owner, name, branch.commitSha, node.path, { size: tn?.size, isPrivate: repo.private }).catch(() => null);
-            const snippets = (res?.text || '').split('\n').filter((l) => all.some((t) => l.toLowerCase().includes(t))).slice(0, 3).map((l) => l.trim().slice(0, 140));
+            const lines = (res?.text || '').split('\n');
+            const matched = all.length
+              ? lines.filter((l) => all.some((t) => l.toLowerCase().includes(t))).slice(0, 3)
+              : lines.filter((l) => l.trim()).slice(0, 3);
+            const snippets = matched.map((l) => l.trim().slice(0, 140));
             return { path: node.path, snippets, imports: node.imports.filter((x) => picked.has(x)) };
           }));
           const ai = await askRepoFlow({ owner, name, commitSha: branch.commitSha, question: q, candidates });
-          if (ai?.stops?.length) result = { kind: 'flow', question: q, intro: ai.intro || offline.intro, stops: ai.stops };
+          if (ai?.stops?.length) {
+            result = { kind: 'flow', question: q, intro: ai.intro || offline?.intro || '', stops: ai.stops };
+            mode = 'ai';
+          }
         } catch (e) {
-          setFlowErr(`${friendly(e)} Showing a keyword trace instead.`);
+          if (offline) setFlowErr(`${friendly(e)} Showing a keyword trace instead.`);
+          else { setFlowErr(friendly(e)); return; }
         }
       }
+      if (!result?.stops?.length) {
+        setFlowErr('Could not map that question to files in this repo. Try different keywords.');
+        return;
+      }
+
+      const entry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        question: q,
+        intro: result.intro || '',
+        stops: result.stops,
+        mode,
+        at: Date.now(),
+      };
+      setRepoHistory((prev) => {
+        const next = [entry, ...prev].slice(0, MAX_TRACE_HISTORY);
+        writeTraceHistory(owner, name, branch?.commitSha, next);
+        return next;
+      });
       flowMoved.current = false;
       setFlowIdx(0);
       setSelectedId(null);
+      setActiveFlowId(entry.id);
       setFlow(result);
       setFlowQ('');
+      setRepoAskInput('');
     } finally {
       setFlowBusy(false);
     }
@@ -456,30 +728,39 @@ export default function StarGraph({
 
   async function sendNodeQuestion(qText) {
     const q = qText.trim();
-    if (!q || aiBusy || !selectedNode || !(demo || user)) return;
-    setAiErr(null);
+    if (!q || aiBusy || !selectedNode || !aiOn) return;
+    const targetPath = selectedNode.path;
+    const priorHistory = chatByPath[targetPath] || [];
+    const contentSnap = fileText;
+    setErrByPath((prev) => ({ ...prev, [targetPath]: null }));
     setSideTab('chat');
-    setAiMessages((m) => [...m, { role: 'user', text: q }]);
+    setChatByPath((prev) => ({
+      ...prev,
+      [targetPath]: [...(prev[targetPath] || []), { role: 'user', text: q }],
+    }));
     setAiInput('');
-    setAiBusy(true);
+    setBusyByPath((prev) => ({ ...prev, [targetPath]: true }));
     try {
-      const res = demo
-        ? await demoAskAboutFile({ path: selectedNode.path, content: fileText, question: q, repoPaths })
+      const res = !useLiveAi
+        ? await demoAskAboutFile({ path: targetPath, content: contentSnap, question: q, repoPaths })
         : await askAboutFile({
             owner,
             name,
             commitSha: branch.commitSha,
-            path: selectedNode.path,
-            content: fileText,
+            path: targetPath,
+            content: contentSnap,
             question: q,
             repoPaths,
-            history: aiMessages,
+            history: priorHistory,
           });
-      setAiMessages((m) => [...m, { role: 'assistant', text: res.answer }]);
+      setChatByPath((prev) => ({
+        ...prev,
+        [targetPath]: [...(prev[targetPath] || []), { role: 'assistant', text: res.answer }],
+      }));
     } catch (e) {
-      setAiErr(e);
+      setErrByPath((prev) => ({ ...prev, [targetPath]: e }));
     } finally {
-      setAiBusy(false);
+      setBusyByPath((prev) => ({ ...prev, [targetPath]: false }));
     }
   }
 
@@ -495,33 +776,56 @@ export default function StarGraph({
     const edges = visible.edges.map((e) => ({ source: e.source, target: e.target }));
     simNodesRef.current = nodes;
 
+    const dense = nodes.length >= 30 || edges.length >= 60;
     const uniqFolders = [...new Set(nodes.map((n) => n.folder))];
     const clusterPos = new Map();
+    const orbitR = uniqFolders.length > 1 ? (dense ? 240 + uniqFolders.length * 22 : 160) : 0;
     uniqFolders.forEach((f, i) => {
       const a = (i / Math.max(1, uniqFolders.length)) * Math.PI * 2;
-      const r = uniqFolders.length > 1 ? 150 : 0;
-      clusterPos.set(f, { x: Math.cos(a) * r, y: Math.sin(a) * r });
+      clusterPos.set(f, { x: Math.cos(a) * orbitR, y: Math.sin(a) * orbitR });
     });
 
     const defs = svg.append('defs');
     const glow = defs.append('filter').attr('id', 'starGlow').attr('x', '-70%').attr('y', '-70%').attr('width', '240%').attr('height', '240%');
-    glow.append('feGaussianBlur').attr('stdDeviation', '4').attr('result', 'blur');
+    glow.append('feGaussianBlur').attr('stdDeviation', '3.5').attr('result', 'blur');
     const merge = glow.append('feMerge');
     merge.append('feMergeNode').attr('in', 'blur');
     merge.append('feMergeNode').attr('in', 'SourceGraphic');
 
+    // Stronger multi-layer bloom so entry points shine visibly brighter than regular files
+    const entryGlow = defs.append('filter').attr('id', 'entryGlow').attr('x', '-140%').attr('y', '-140%').attr('width', '380%').attr('height', '380%');
+    entryGlow.append('feGaussianBlur').attr('stdDeviation', '8').attr('result', 'wideBlur');
+    entryGlow.append('feGaussianBlur').attr('in', 'SourceGraphic').attr('stdDeviation', '3').attr('result', 'tightBlur');
+    const eMerge = entryGlow.append('feMerge');
+    eMerge.append('feMergeNode').attr('in', 'wideBlur');
+    eMerge.append('feMergeNode').attr('in', 'tightBlur');
+    eMerge.append('feMergeNode').attr('in', 'SourceGraphic');
+
     defs.append('marker')
       .attr('id', 'sg-arrow')
       .attr('viewBox', '0 -4 8 8')
-      .attr('refX', 15)
+      .attr('refX', 7)
       .attr('refY', 0)
-      .attr('markerWidth', 5)
-      .attr('markerHeight', 5)
+      .attr('markerWidth', 5.5)
+      .attr('markerHeight', 5.5)
       .attr('orient', 'auto')
       .append('path')
-      .attr('d', 'M0,-4L8,0L0,4Z')
-      .attr('fill', '#7fb4ff')
-      .attr('fill-opacity', 0.55);
+      .attr('d', 'M0,-3.5L7.5,0L0,3.5Z')
+      .attr('fill', '#94a3b8')
+      .attr('fill-opacity', 0.65);
+
+    defs.append('marker')
+      .attr('id', 'sg-arrow-hot')
+      .attr('viewBox', '0 -4 8 8')
+      .attr('refX', 7)
+      .attr('refY', 0)
+      .attr('markerWidth', 6)
+      .attr('markerHeight', 6)
+      .attr('orient', 'auto')
+      .append('path')
+      .attr('d', 'M0,-3.5L7.5,0L0,3.5Z')
+      .attr('fill', '#c79bff')
+      .attr('fill-opacity', 0.95);
 
     const g = svg.append('g').attr('class', 'sg-world');
     const zoom = d3.zoom()
@@ -542,9 +846,9 @@ export default function StarGraph({
 
     const link = g.append('g')
       .attr('class', 'sg-links')
-      .selectAll('line')
+      .selectAll('path')
       .data(edges)
-      .join('line')
+      .join('path')
       .attr('class', 'sg-link')
       .attr('marker-end', 'url(#sg-arrow)');
 
@@ -553,41 +857,76 @@ export default function StarGraph({
       .selectAll('g')
       .data(nodes, (d) => d.id)
       .join('g')
-      .attr('class', 'sg-node')
+      .attr('class', (d) => `sg-node${d.isEntry ? ' is-entry' : ''}`)
       .style('cursor', 'pointer');
 
-    nodeG.append('circle').attr('class', 'sg-halo').attr('r', (d) => nodeRadius(d) + 7).attr('fill', 'none');
+    nodeG.filter((d) => d.isEntry)
+      .append('circle')
+      .attr('class', 'sg-entry-pulse')
+      .attr('r', (d) => nodeRadius(d) + 9)
+      .attr('fill', 'none')
+      .attr('stroke', (d) => colorOf(d));
+
+    nodeG.append('circle').attr('class', 'sg-halo').attr('r', (d) => nodeRadius(d) + 6).attr('fill', 'none');
     nodeG.append('circle').attr('class', 'sg-ring').attr('r', (d) => nodeRadius(d) + 12).attr('fill', 'none');
     nodeG.append('circle')
       .attr('class', 'sg-dot')
       .attr('r', (d) => nodeRadius(d))
       .attr('fill', (d) => colorOf(d))
-      .attr('filter', (d) => (d.fanIn >= 2 || d.isEntry ? 'url(#starGlow)' : null));
+      .attr('filter', (d) => (d.isEntry ? 'url(#entryGlow)' : d.fanIn >= 3 ? 'url(#starGlow)' : null));
+
+    // Bright white-hot core on entry points so they visibly glow brighter than regular dots
+    nodeG.filter((d) => d.isEntry)
+      .append('circle')
+      .attr('class', 'sg-entry-core')
+      .attr('r', (d) => Math.max(3, nodeRadius(d) * 0.44))
+      .attr('fill', '#ffffff')
+      .attr('fill-opacity', 0.85)
+      .style('pointer-events', 'none');
 
     nodeG.append('text')
       .attr('class', 'sg-label')
-      .attr('dy', (d) => nodeRadius(d) + 22)
+      .attr('dy', (d) => nodeRadius(d) + 18)
       .attr('text-anchor', 'middle')
       .text((d) => d.name);
 
+    const hasEntries = nodes.some((n) => n.isEntry);
+    const effLinkLen = dense ? Math.max(linkLen, 128) : linkLen;
+    const effSpread = dense ? Math.max(spread, 150) : spread;
+    const collidePad = dense ? 46 : 34;
+    const clusterStr = uniqFolders.length >= 3 ? (dense ? 0.16 : 0.1) : 0.06;
     const sim = d3.forceSimulation(nodes)
-      .force('link', d3.forceLink(edges).id((d) => d.id).distance(linkLen).strength(0.5))
-      .force('charge', d3.forceManyBody().strength(-spread * 4))
-      .force('collide', d3.forceCollide().radius((d) => nodeRadius(d) + 16))
-      .force('x', d3.forceX((d) => clusterPos.get(d.folder)?.x || 0).strength(0.07))
-      .force('y', d3.forceY((d) => clusterPos.get(d.folder)?.y || 0).strength(0.07))
+      .force('link', d3.forceLink(edges).id((d) => d.id).distance(effLinkLen).strength(dense ? 0.28 : 0.45))
+      .force('charge', d3.forceManyBody().strength(-effSpread * 4.4))
+      .force('collide', d3.forceCollide().radius((d) => nodeRadius(d) + collidePad).iterations(3))
+      .force('x', d3.forceX((d) => clusterPos.get(d.folder)?.x || 0).strength(clusterStr))
+      .force('y', d3.forceY((d) => clusterPos.get(d.folder)?.y || 0).strength(clusterStr))
+      .force('radial', hasEntries && !dense ? d3.forceRadial((d) => (d.isEntry ? 0 : Math.min(d.depth || 1, 3) * 125), 0, 0).strength((d) => (d.isEntry ? 0.22 : 0.08)) : null)
       .force('center', d3.forceCenter(0, 0));
     simRef.current = sim;
 
     sim.stop();
-    for (let i = 0; i < 120; i += 1) sim.tick();
+    for (let i = 0; i < (dense ? 200 : 140); i += 1) sim.tick();
 
     const updatePositions = () => {
-      link
-        .attr('x1', (d) => d.source.x)
-        .attr('y1', (d) => d.source.y)
-        .attr('x2', (d) => d.target.x)
-        .attr('y2', (d) => d.target.y);
+      link.attr('d', (d) => {
+        const dx = d.target.x - d.source.x;
+        const dy = d.target.y - d.source.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        const rSrc = nodeRadius(d.source) + 3;
+        const rTgt = nodeRadius(d.target) + 8;
+        if (dist <= rSrc + rTgt) return `M${d.source.x},${d.source.y}L${d.target.x},${d.target.y}`;
+        const x1 = d.source.x + ux * rSrc;
+        const y1 = d.source.y + uy * rSrc;
+        const x2 = d.target.x - ux * rTgt;
+        const y2 = d.target.y - uy * rTgt;
+        const curve = Math.min(24, dist * 0.12);
+        const cx = (x1 + x2) / 2 - uy * curve;
+        const cy = (y1 + y2) / 2 + ux * curve;
+        return `M${x1},${y1} Q${cx},${cy} ${x2},${y2}`;
+      });
       nodeG.attr('transform', (d) => `translate(${d.x},${d.y})`);
       flowDrawRef.current?.();
     };
@@ -692,13 +1031,15 @@ export default function StarGraph({
     return () => { fg.remove(); flowDrawRef.current = null; };
   }, [flow, status, visible]);
 
-  // Visual style updates
+  // Visual style updates (also highlights direct connections on hover when nothing is locked)
   useEffect(() => {
     if (!svgRef.current || status !== 'ready') return;
     const svg = d3.select(svgRef.current);
     const q = filterText.trim().toLowerCase();
+    const dense = visible.edges.length >= 60;
 
-    const focusNode = focusId ? visible.nodes.find((n) => n.id === focusId) : null;
+    const effectiveFocusId = focusId || hovered?.id || null;
+    const focusNode = effectiveFocusId ? visible.nodes.find((n) => n.id === effectiveFocusId) : null;
     const neighborSet = new Set();
     if (focusNode) {
       neighborSet.add(focusNode.id);
@@ -708,6 +1049,7 @@ export default function StarGraph({
 
     const flowSet = flow?.stops?.length ? new Set(flow.stops.map((st) => st.path)) : null;
     svg.selectAll('.sg-dot').attr('fill', (d) => colorOf(d));
+    svg.selectAll('.sg-entry-pulse').attr('stroke', (d) => colorOf(d));
     svg.selectAll('.sg-label').style('display', showLabels ? null : 'none');
 
     svg.selectAll('.sg-node')
@@ -716,31 +1058,47 @@ export default function StarGraph({
       .classed('is-dim', (d) => {
         if (flowSet) return !flowSet.has(d.id);
         if (q) return !d.path.toLowerCase().includes(q);
+        if (activeType) return fileTypeOf(d) !== activeType;
         if (graveyard) return !d.isDead;
         if (focusNode) return !neighborSet.has(d.id);
         return false;
       });
 
     svg.selectAll('.sg-link')
+      .classed('is-dense', dense && !focusNode)
       .classed('is-hot', (d) => {
         if (!focusNode) return false;
         const s = typeof d.source === 'object' ? d.source.id : d.source;
         const t = typeof d.target === 'object' ? d.target.id : d.target;
         return s === focusNode.id || t === focusNode.id;
       })
+      .attr('marker-end', (d) => {
+        if (!focusNode) return dense ? null : 'url(#sg-arrow)';
+        const s = typeof d.source === 'object' ? d.source.id : d.source;
+        const t = typeof d.target === 'object' ? d.target.id : d.target;
+        return (s === focusNode.id || t === focusNode.id) ? 'url(#sg-arrow-hot)' : 'url(#sg-arrow)';
+      })
       .classed('is-dim', (d) => {
-        if (flowSet || graveyard || q) return true;
+        if (flowSet || graveyard || q || activeType) return true;
         if (!focusNode) return false;
         const s = typeof d.source === 'object' ? d.source.id : d.source;
         const t = typeof d.target === 'object' ? d.target.id : d.target;
         return s !== focusNode.id && t !== focusNode.id;
       });
-  }, [colorOf, showLabels, focusId, graveyard, filterText, visible, status, flow]);
+  }, [colorOf, showLabels, focusId, hovered, graveyard, filterText, activeType, visible, status, flow]);
+
+  // Clear selection & zoom back out whenever a Guided Tour or Flow ends
+  useEffect(() => {
+    if (prevTourRef.current && !tour) {
+      setSelectedId(null);
+      setTimeout(fitView, 60);
+    }
+    prevTourRef.current = tour;
+  }, [tour, fitView]);
 
   // Fly camera when tour stop changes (a flow first shows all its stops together, then steps through them)
   useEffect(() => {
     if (status !== 'ready' || !activeTourStop?.path) return undefined;
-    setSelectedId(activeTourStop.path);
     const t = setTimeout(() => {
       if (flow && !flowMoved.current) fitNodes(flow.stops.map((st) => st.path));
       else flyToNode(activeTourStop.path, flow ? 1.05 : 1.48);
@@ -779,7 +1137,7 @@ export default function StarGraph({
     );
   }
 
-  const canAsk = Boolean(demo || user);
+  const canAsk = aiOn;
 
   return (
     <section className="sg-layout" aria-label="Repository dependency graph">
@@ -852,9 +1210,9 @@ export default function StarGraph({
               <div className="sg-ctrl-sec">
                 <span className="mono sg-kicker">COLOR BY</span>
                 <div className="sg-seg3">
-                  {['language', 'folder', 'size'].map((m) => (
+                  {[['language', 'File type'], ['folder', 'Folder'], ['size', 'Imports']].map(([m, label]) => (
                     <button key={m} className={colorBy === m ? 'act' : ''} onClick={() => setColorBy(m)}>
-                      {m[0].toUpperCase() + m.slice(1)}
+                      {label}
                     </button>
                   ))}
                 </div>
@@ -980,7 +1338,7 @@ export default function StarGraph({
           <form className="sg-ask-repo" onSubmit={(e) => { e.preventDefault(); askFlow(flowQ); }}>
             {!flowBusy && !flowQ && (
               <div className="sg-ask-ex">
-                {['How is login handled?', 'Where does the data come from?', 'What shows up on the home page?'].map((q) => (
+                {REPO_ASK_PROMPTS.map((q) => (
                   <button key={q} type="button" onClick={() => askFlow(q)}>{q}</button>
                 ))}
               </div>
@@ -991,7 +1349,7 @@ export default function StarGraph({
                 type="text"
                 value={flowQ}
                 onChange={(e) => { setFlowQ(e.target.value); if (flowErr) setFlowErr(''); }}
-                placeholder="Ask the repo: where do passwords go, and which pages show them?"
+                placeholder="Ask the repo: how does it start, or how do files connect?"
                 aria-label="Ask the repo a question"
                 disabled={flowBusy}
                 maxLength={300}
@@ -1006,7 +1364,15 @@ export default function StarGraph({
         <div className="sg-legend-pill mono">
           {colorBy === 'language'
             ? langCounts.slice(0, 6).map(([l]) => (
-                <span key={l}><i style={{ background: LANG_COLORS[l] || LANG_COLORS.Other }} />{l}</span>
+                <button
+                  key={l}
+                  type="button"
+                  className={`sg-leg-btn ${activeType === l ? 'act' : ''}`}
+                  onClick={() => setActiveType((prev) => (prev === l ? null : l))}
+                  title={activeType === l ? 'Show all file types' : `Highlight ${l} files`}
+                >
+                  <i style={{ background: LANG_COLORS[l] || LANG_COLORS.Other }} />{l}
+                </button>
               ))
             : colorBy === 'folder'
               ? graph.folders.slice(0, 6).map((f) => (
@@ -1014,12 +1380,17 @@ export default function StarGraph({
                 ))
               : (
                 <>
-                  <span><i style={{ background: '#ff7a8a' }} />4+ imports</span>
-                  <span><i style={{ background: '#ffb347' }} />2-3</span>
-                  <span><i style={{ background: '#7fb4ff' }} />1</span>
-                  <span><i style={{ background: '#7c8cff' }} />0</span>
+                  <span><i style={{ background: '#fb7185' }} />4+ imports</span>
+                  <span><i style={{ background: '#fbbf24' }} />2-3</span>
+                  <span><i style={{ background: '#38bdf8' }} />1</span>
+                  <span><i style={{ background: '#818cf8' }} />0</span>
                 </>
               )}
+          {entryNodes.length > 0 && (
+            <span className="sg-leg-entry" title="Brighter glowing nodes mark entry points where the app starts">
+              <i className="sg-entry-dot" />Entry
+            </span>
+          )}
         </div>
 
         {/* Bottom-right zoom controls (+ - Fit) */}
@@ -1030,46 +1401,250 @@ export default function StarGraph({
         </div>
       </div>
 
-      {/* Right-side Node Intelligence + Instant AI Brief + Ask AI Panel */}
-      <aside className="sg-intel" aria-label="Node AI inspector">
+      {/* Right-side Graph Overview & File Inspector Panel */}
+      <aside className="sg-intel" aria-label="Graph inspector">
         <div className="sg-ctrl-head mono">
-          <span><i className="sg-live-dot" /> ✦ FILE AI {demo ? '· DEMO' : ''}</span>
-          {selectedNode && (
-            <button className="btn sm" onClick={() => setSelectedId(null)} aria-label="Clear selection">✕</button>
+          {selectedNode ? (
+            <span className="sg-head-role">
+              <i
+                className={`sg-role-dot ${selectedNode.isEntry ? 'is-entry' : ''}`}
+                style={{ '--c': colorOf(selectedNode) }}
+              />
+              {nodeRoleLabel(selectedNode)}
+            </span>
+          ) : (
+            <span>{repoTab === 'ask' ? 'REPO Q&A & TRACES' : 'GRAPH OVERVIEW'}</span>
+          )}
+          {selectedNode ? (
+            <button className="btn sm" onClick={() => setSelectedId(null)} aria-label="Back to overview" title="Back to overview">✕</button>
+          ) : activeType ? (
+            <button className="btn sm" onClick={() => setActiveType(null)}>Clear filter</button>
+          ) : (
+            <span className="muted">{visible.nodes.length} files</span>
           )}
         </div>
 
         {!selectedNode ? (
-          <div className="sg-intel-empty">
-            <p className="sg-intel-lead">Click any star on the graph to see what its job is, trace its connections, and ask AI about it.</p>
-            {canUseAI && (
-              <button className="btn main sg-tour-btn" onClick={onStartTour} disabled={tourLoading}>
-                {tourLoading ? 'Building guided tour…' : '▸ Start Guided Tour'}
+          <div className="sg-intel-body sg-repo-panel">
+            <div className="sg-tabs" role="tablist" aria-label="Repository panel">
+              <button role="tab" aria-selected={repoTab === 'overview'} className={repoTab === 'overview' ? 'on' : ''} onClick={() => setRepoTab('overview')}>
+                Overview
               </button>
-            )}
-            {topHubs.length > 0 && (
-              <div className="sg-hubs">
-                <span className="mono sg-kicker">MOST IMPORTANT STARS</span>
-                <ul className="sg-hub-list">
-                  {topHubs.map((h) => (
-                    <li key={h.id}>
-                      <button onClick={() => { setSelectedId(h.id); flyToNode(h.id, 1.42); }}>
-                        <span className="sg-hub-name mono">
-                          <i style={{ background: colorOf(h) }} />
-                          {h.name}
-                        </span>
-                        <span className="mono muted">{h.fanIn} in · {h.fanOut} out</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+              <button role="tab" aria-selected={repoTab === 'ask'} className={repoTab === 'ask' ? 'on' : ''} onClick={() => setRepoTab('ask')}>
+                ✦ Ask &amp; Traces {repoHistory.length > 0 && <em className="mono">{repoHistory.length}</em>}
+              </button>
+            </div>
+
+            {repoTab === 'overview' ? (
+              <div className="sg-intel-empty">
+                {/* Compact 4-up architecture metrics */}
+                <div className="sg-ov-metrics">
+                  <div className="sg-ov-metric">
+                    <b>{visible.nodes.length}</b>
+                    <span className="mono">files</span>
+                  </div>
+                  <div className="sg-ov-metric">
+                    <b>{visible.edges.length}</b>
+                    <span className="mono">links</span>
+                  </div>
+                  <div className="sg-ov-metric accent-entry">
+                    <b>{entryNodes.length}</b>
+                    <span className="mono">entries</span>
+                  </div>
+                  <div className="sg-ov-metric">
+                    <b>{graph.folders.length}</b>
+                    <span className="mono">folders</span>
+                  </div>
+                </div>
+
+                {/* Entry points: where execution starts */}
+                {entryNodes.length > 0 && (
+                  <div className="sg-ov-sec">
+                    <div className="sg-sec-row">
+                      <span className="mono sg-kicker">ENTRY POINTS</span>
+                      <span className="mono sg-sec-hint">brightest nodes</span>
+                    </div>
+                    <ul className="sg-entry-list">
+                      {entryNodes.slice(0, 5).map((e) => (
+                        <li key={e.id}>
+                          <button onClick={() => { setSelectedId(e.id); flyToNode(e.id, 1.32); }}>
+                            <span className="sg-hub-name mono">
+                              <i className="sg-entry-beacon" style={{ '--c': colorOf(e) }} />
+                              <span>{e.name}</span>
+                            </span>
+                            <span className="mono sg-entry-io">{e.fanIn} in · {e.fanOut} out</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Top connected hubs with proportional visual meters */}
+                {topHubs.length > 0 && (() => {
+                  const maxDeg = Math.max(1, ...topHubs.map((h) => h.fanIn + h.fanOut));
+                  return (
+                    <div className="sg-ov-sec">
+                      <span className="mono sg-kicker">MOST CONNECTED</span>
+                      <ul className="sg-hub-list">
+                        {topHubs.map((h) => {
+                          const deg = h.fanIn + h.fanOut;
+                          const pct = Math.max(8, Math.round((deg / maxDeg) * 100));
+                          return (
+                            <li key={h.id}>
+                              <button onClick={() => { setSelectedId(h.id); flyToNode(h.id, 1.32); }}>
+                                <div className="sg-hub-top">
+                                  <span className="sg-hub-name mono">
+                                    <i className={h.isEntry ? 'sg-entry-beacon' : ''} style={{ background: colorOf(h), '--c': colorOf(h) }} />
+                                    {h.name}
+                                  </span>
+                                  <span className="mono muted">{h.fanIn} in · {h.fanOut} out</span>
+                                </div>
+                                <div className="sg-hub-meter" aria-hidden="true">
+                                  <i style={{ width: `${pct}%`, background: colorOf(h) }} />
+                                </div>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  );
+                })()}
               </div>
+            ) : (
+              <>
+                <div className="sg-pane sg-trace-pane">
+                  {repoHistory.length > 0 && (
+                    <div className="sg-chat-bar mono">
+                      <span>{repoHistory.length} {repoHistory.length === 1 ? 'trace' : 'traces'} saved</span>
+                      <button type="button" className="sg-clear-link mono" onClick={clearHistory}>
+                        clear all
+                      </button>
+                    </div>
+                  )}
+
+                  {flowBusy && (
+                    <div className="sg-trace-card is-loading">
+                      <Spinner label="Tracing across the repo…" />
+                    </div>
+                  )}
+
+                  {flowErr && <p className="flag r">{flowErr}</p>}
+
+                  {repoHistory.length === 0 && !flowBusy && (
+                    <div className="sg-chat-empty">
+                      <p className="sg-none">
+                        Ask anything about <code>{owner}/{name}</code> to trace how files work together. Every question and trace is saved here so you can read or replay it anytime.
+                      </p>
+                      <div className="sg-chat-starters">
+                        {REPO_ASK_PROMPTS.map((q) => (
+                          <button key={q} className="sg-starter-btn" onClick={() => askFlow(q)} disabled={flowBusy}>
+                            <span>{q}</span>
+                            <span aria-hidden="true">→</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="sg-trace-list">
+                    {repoHistory.map((item) => {
+                      const isActive = Boolean(flow && activeFlowId === item.id);
+                      return (
+                        <article key={item.id} className={`sg-trace-card ${isActive ? 'is-active' : ''}`}>
+                          <div className="sg-trace-head">
+                            <strong className="sg-trace-q">{item.question}</strong>
+                            <button
+                              type="button"
+                              className="sg-trace-del"
+                              onClick={() => removeHistoryItem(item.id)}
+                              aria-label="Remove trace from history"
+                              title="Remove from history"
+                            >
+                              ✕
+                            </button>
+                          </div>
+
+                          <div className="sg-trace-meta mono">
+                            <span className={`sg-trace-badge ${item.mode === 'ai' ? 'is-ai' : ''}`}>
+                              {item.mode === 'ai' ? '✦ AI trace' : 'Keyword trace'}
+                            </span>
+                            <span>{item.stops.length} {item.stops.length === 1 ? 'stop' : 'stops'}</span>
+                            {item.at && <span>· {ago(new Date(item.at).toISOString())}</span>}
+                          </div>
+
+                          {item.intro && (
+                            <div className="sg-trace-ans">
+                              <RichInline text={item.intro} onPickPath={focusOrOpenPath} />
+                            </div>
+                          )}
+
+                          <ol className="sg-trace-stops mono">
+                            {item.stops.map((st, idx) => {
+                              const isCurrentStop = isActive && flowIdx === idx;
+                              return (
+                                <li key={`${st.path}-${idx}`}>
+                                  <button
+                                    type="button"
+                                    className={isCurrentStop ? 'is-cur' : ''}
+                                    onClick={() => {
+                                      if (isActive) {
+                                        flowMoved.current = true;
+                                        setFlowIdx(idx);
+                                      } else {
+                                        focusOrOpenPath(st.path);
+                                      }
+                                    }}
+                                    title={st.explanation || st.path}
+                                  >
+                                    <span className="sg-stop-num">{idx + 1}</span>
+                                    <span className="sg-stop-name">{st.path.split('/').pop()}</span>
+                                    {st.role && <span className="sg-stop-role">{st.role}</span>}
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ol>
+
+                          <div className="sg-trace-actions">
+                            {isActive ? (
+                              <button type="button" className="btn sm" onClick={onTourClose}>Hide from graph</button>
+                            ) : (
+                              <button type="button" className="btn sm main" onClick={() => replayHistoryItem(item)}>▸ Replay on graph</button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="sg-ask-foot">
+                  <form className="ask-form" onSubmit={(e) => { e.preventDefault(); askFlow(repoAskInput); }}>
+                    <input
+                      type="text"
+                      className="field mono"
+                      placeholder="Ask or trace this repo…"
+                      value={repoAskInput}
+                      onChange={(e) => { setRepoAskInput(e.target.value); if (flowErr) setFlowErr(''); }}
+                      disabled={flowBusy}
+                      maxLength={300}
+                    />
+                    <button className="btn main sm" type="submit" disabled={flowBusy || !repoAskInput.trim()}>
+                      {flowBusy ? '…' : 'Trace'}
+                    </button>
+                  </form>
+                </div>
+              </>
             )}
           </div>
         ) : (
           <div className="sg-intel-body">
             <div className="sg-id">
-              <span className="sg-ext mono" style={{ '--c': colorOf(selectedNode) }}>{(selectedNode.name.includes('.') ? selectedNode.name.split('.').pop() : 'file').slice(0, 4)}</span>
+              <span className={`sg-ext mono ${selectedNode.isEntry ? 'is-entry' : ''}`} style={{ '--c': colorOf(selectedNode) }}>
+                {(selectedNode.name.includes('.') ? selectedNode.name.split('.').pop() : 'file').slice(0, 4)}
+              </span>
               <div className="sg-id-text">
                 <h3 className="mono" title={selectedNode.path}>{selectedNode.name}</h3>
                 <p className="mono" title={selectedNode.path}>{selectedNode.path.includes('/') ? selectedNode.path.slice(0, selectedNode.path.lastIndexOf('/') + 1) : 'repo root'}</p>
@@ -1077,19 +1652,48 @@ export default function StarGraph({
             </div>
 
             <div className="sg-tags mono">
+              <span>{fileTypeOf(selectedNode)}</span>
               <span>{selectedNode.folder}</span>
-              {selectedNode.isEntry && <span className="t-entry">entry</span>}
+              {selectedNode.isEntry && <span className="t-entry">entry point</span>}
               {!selectedNode.isEntry && selectedNode.fanIn >= 3 && <span className="t-hub">hub</span>}
-              {selectedNode.isDead && <span className="t-dead">possibly dead</span>}
+              {selectedNode.isDead && <span className="t-dead">unlinked</span>}
               {selectedNode.isTest && <span>test</span>}
               {selectedNode.isConfig && <span>config</span>}
             </div>
 
-            <div className="sg-stats">
-              <div><b>{num(selectedNode.lines)}</b><span className="mono">lines</span></div>
-              <div><b>{selectedNode.fanIn}</b><span className="mono">used by</span></div>
-              <div><b>{selectedNode.fanOut}</b><span className="mono">imports</span></div>
-            </div>
+            {/* Visual dependency flow meter + file metrics */}
+            {(() => {
+              const total = Math.max(1, selectedNode.fanIn + selectedNode.fanOut);
+              const inPct = Math.round((selectedNode.fanIn / total) * 100);
+              const outPct = selectedNode.fanIn + selectedNode.fanOut === 0 ? 0 : 100 - inPct;
+              return (
+                <div className="sg-flow-card">
+                  <div className="sg-flow-viz mono">
+                    <div className="sg-flow-end">
+                      <b>{selectedNode.fanIn}</b>
+                      <span>used by</span>
+                    </div>
+                    <div className="sg-flow-mid" aria-hidden="true">
+                      <span className="sg-flow-arrow">→</span>
+                      <i className={`sg-flow-node ${selectedNode.isEntry ? 'is-entry' : ''}`} style={{ '--c': colorOf(selectedNode) }} />
+                      <span className="sg-flow-arrow">→</span>
+                    </div>
+                    <div className="sg-flow-end right">
+                      <b>{selectedNode.fanOut}</b>
+                      <span>imports</span>
+                    </div>
+                  </div>
+                  <div className="sg-flow-bar" aria-hidden="true">
+                    <i className="in" style={{ width: `${inPct}%` }} />
+                    <i className="out" style={{ width: `${outPct}%` }} />
+                  </div>
+                  <div className="sg-flow-meta mono">
+                    <span>{num(selectedNode.lines)} lines</span>
+                    <span>{selectedNode.fanIn + selectedNode.fanOut} total links</span>
+                  </div>
+                </div>
+              );
+            })()}
 
             <button className="btn main sg-open-btn" onClick={() => onOpenFile(selectedNode.path)}>Open code →</button>
 
@@ -1098,26 +1702,45 @@ export default function StarGraph({
                 Connections <em className="mono">{selectedNode.fanIn + selectedNode.fanOut}</em>
               </button>
               <button role="tab" aria-selected={sideTab === 'chat'} className={sideTab === 'chat' ? 'on' : ''} onClick={() => setSideTab('chat')}>
-                ✦ Ask AI {aiMessages.length > 0 && <em className="mono">{Math.ceil(aiMessages.length / 2)}</em>}
+                ✦ Ask {aiMessages.length > 0 && <em className="mono">{Math.ceil(aiMessages.length / 2)}</em>}
               </button>
             </div>
 
             <div className="sg-pane" ref={chatScrollRef}>
               {sideTab === 'links' && (
                 <>
+                  {fileSymbols.length > 0 && (
+                    <div className="sg-group">
+                      <span className="mono sg-kicker">Key symbols · {fileSymbols.length}</span>
+                      <div className="sg-sym-list mono">
+                        {fileSymbols.map((sym) => (
+                          <span key={sym} className="sg-sym-chip">{sym}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {[['Used by', selectedNode.importedBy], ['Imports', selectedNode.imports]].map(([label, list]) => (
                     <div key={label} className="sg-group">
                       <span className="mono sg-kicker">{label} · {list.length}</span>
                       {list.length === 0 ? (
-                        <p className="sg-none">{label === 'Used by' ? (selectedNode.isDead ? 'Nothing imports this file. It may be dead code.' : 'Nothing imports this file directly.') : 'This file imports nothing from the repo.'}</p>
+                        <p className="sg-none">{label === 'Used by' ? (selectedNode.isDead ? 'Nothing imports this file yet.' : 'Nothing imports this file directly.') : 'This file imports nothing from the repo.'}</p>
                       ) : (
                         <ul className="sg-rows">
                           {list.map((p) => {
                             const i = p.lastIndexOf('/');
+                            const targetNode = nodeById.get(p);
+                            const dotColor = targetNode ? colorOf(targetNode) : LANG_COLORS[fileTypeOf(p)];
                             return (
                               <li key={p}>
                                 <button onClick={() => focusOrOpenPath(p)} title={p}>
-                                  <span className="mono"><i>{i >= 0 ? p.slice(0, i + 1).replace(/^src\//, '') : ''}</i>{p.slice(i + 1)}</span>
+                                  <span className="sg-row-label mono">
+                                    <i className={`sg-row-dot ${targetNode?.isEntry ? 'is-entry' : ''}`} style={{ background: dotColor, '--c': dotColor }} />
+                                    <span>
+                                      <em>{i >= 0 ? p.slice(0, i + 1).replace(/^src\//, '') : ''}</em>
+                                      {p.slice(i + 1)}
+                                    </span>
+                                  </span>
                                   <span aria-hidden="true">↗</span>
                                 </button>
                               </li>
@@ -1132,10 +1755,43 @@ export default function StarGraph({
 
               {sideTab === 'chat' && (
                 <>
-                  {aiMessages.length === 0 && !aiBusy && <p className="sg-none">Ask anything about {selectedNode.name}. Pick a question below or type your own.</p>}
+                  {aiMessages.length > 0 && (
+                    <div className="sg-chat-bar mono">
+                      <span>{Math.ceil(aiMessages.length / 2)} {Math.ceil(aiMessages.length / 2) === 1 ? 'exchange' : 'exchanges'}</span>
+                      <button
+                        type="button"
+                        className="sg-clear-link mono"
+                        onClick={() => {
+                          setChatByPath((prev) => {
+                            const next = { ...prev };
+                            delete next[selectedNode.path];
+                            return next;
+                          });
+                          setErrByPath((prev) => ({ ...prev, [selectedNode.path]: null }));
+                        }}
+                      >
+                        clear
+                      </button>
+                    </div>
+                  )}
+                  {aiMessages.length === 0 && !aiBusy && (
+                    <div className="sg-chat-empty">
+                      <p className="sg-none">Ask anything about <code>{selectedNode.name}</code> — how it works, what it connects to, or potential edge cases.</p>
+                      {canAsk && (
+                        <div className="sg-chat-starters">
+                          {GRAPH_PROMPTS.map((q) => (
+                            <button key={q} className="sg-starter-btn" onClick={() => sendNodeQuestion(q)} disabled={aiBusy}>
+                              <span>{q}</span>
+                              <span aria-hidden="true">→</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {aiMessages.map((m, i) => (
                     <div key={i} className={`ask-msg ${m.role}`}>
-                      <span className="mono ask-who">{m.role === 'user' ? 'You' : 'RepoScope AI'}</span>
+                      <span className="mono ask-who">{m.role === 'user' ? 'You' : 'RepoScope'}</span>
                       {m.role === 'assistant'
                         ? <RichInline text={m.text} onPickPath={focusOrOpenPath} />
                         : <p>{m.text}</p>}
@@ -1143,7 +1799,7 @@ export default function StarGraph({
                   ))}
                   {aiBusy && (
                     <div className="ask-msg assistant">
-                      <Spinner label={`Thinking about ${selectedNode.name}…`} />
+                      <Spinner label={`Reading ${selectedNode.name}…`} />
                     </div>
                   )}
                   {aiErr && <p className="flag r">{friendly(aiErr)}</p>}
@@ -1153,13 +1809,6 @@ export default function StarGraph({
 
             {canAsk ? (
               <div className="sg-ask-foot">
-                {aiMessages.length === 0 && (
-                  <div className="sg-qchips">
-                    {GRAPH_PROMPTS.map((q) => (
-                      <button key={q} className="ask-chip" onClick={() => sendNodeQuestion(q)} disabled={aiBusy}>{q}</button>
-                    ))}
-                  </div>
-                )}
                 <form className="ask-form" onSubmit={(e) => { e.preventDefault(); sendNodeQuestion(aiInput); }}>
                   <input
                     type="text"
@@ -1175,7 +1824,7 @@ export default function StarGraph({
               </div>
             ) : (
               <div className="sg-ask-foot">
-                <Link className="btn sm main" to={`/login?next=${encodeURIComponent(`/repo/${owner}/${name}?view=graph`)}`}>Sign in to ask AI</Link>
+                <Link className="btn sm main" to={`/login?next=${encodeURIComponent(`/repo/${owner}/${name}?view=graph`)}`}>Sign in to ask</Link>
               </div>
             )}
           </div>
