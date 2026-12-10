@@ -1291,6 +1291,21 @@ html[data-code-wrap="true"] .code pre, html[data-code-wrap="true"] .code code { 
 .sg-stop-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .sg-stop-role { font-size: 10px; color: var(--t3); flex: none }
 .sg-trace-actions { display: flex; justify-content: flex-end; gap: 6px; padding-top: 2px }
+.ask-head-acts { display: flex; align-items: center; gap: 8px }
+.ask-msg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 2px }
+.ask-msg-time { font-size: 10px; color: var(--t3); margin-left: auto }
+.ask-ctx-chip {
+  border: 1px solid rgb(255 255 255 / .12);
+  background: rgb(255 255 255 / .05);
+  color: var(--t2);
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.ask-ctx-chip:hover { color: #fff; border-color: rgb(199 155 255 / .45) }
+.ask-ctx-chip.is-trace { border-color: rgb(199 155 255 / .3); background: rgb(199 155 255 / .14); color: var(--lilac); cursor: default }
+.ask-msg.is-active-trace { border-color: rgb(199 155 255 / .5); background: linear-gradient(155deg, rgb(91 61 240 / .16), rgb(255 255 255 / .03)) }
 
 /* Graph Inspector v3: rich overview metrics, file-type bar, entry beacons, visual flow card */
 .sg-head-role { display: inline-flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: .08em }

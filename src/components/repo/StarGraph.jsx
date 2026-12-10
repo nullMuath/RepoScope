@@ -10,6 +10,7 @@ import { localFlow, rankFiles } from '../../lib/flow';
 import { friendly } from '../../services/errors';
 import { useAuth } from '../../hooks/useAuth';
 import { parseRef } from '../../lib/refs';
+import { appendRepoChat, clearRepoChat, useRepoChat } from '../../lib/repoChat';
 import { Spinner } from '../ui/Spinner';
 import EmptyState from '../ui/EmptyState';
 
@@ -50,32 +51,6 @@ const REPO_ASK_PROMPTS = [
   'Where is the main logic?',
   'How are files organized?',
 ];
-
-const TRACE_STORAGE_PREFIX = 'rs_repo_traces_v1:';
-const MAX_TRACE_HISTORY = 30;
-
-function traceStorageKey(owner, name, commitSha) {
-  return `${TRACE_STORAGE_PREFIX}${String(owner || '').toLowerCase()}/${String(name || '').toLowerCase()}@${String(commitSha || '')}`;
-}
-
-function readTraceHistory(owner, name, commitSha) {
-  if (!owner || !name || !commitSha) return [];
-  try {
-    const raw = localStorage.getItem(traceStorageKey(owner, name, commitSha));
-    if (!raw) return [];
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr.filter((x) => x && x.question && Array.isArray(x.stops)) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeTraceHistory(owner, name, commitSha, items) {
-  if (!owner || !name || !commitSha) return;
-  try {
-    localStorage.setItem(traceStorageKey(owner, name, commitSha), JSON.stringify(items.slice(0, MAX_TRACE_HISTORY)));
-  } catch { /* ignore storage quota errors */ }
-}
 
 function fileTypeOf(nodeOrPath) {
   const path = typeof nodeOrPath === 'string' ? nodeOrPath : nodeOrPath?.path || '';
@@ -277,17 +252,17 @@ export default function StarGraph({
   const [selectedId, setSelectedId] = useState(null);
   const [hovered, setHovered] = useState(null);
 
-  // Embedded Node AI state (persisted per file path across node switches)
+  // Unified repo chat (shared across Graph repo traces, Graph file Q&A, and Code view drawer)
+  const chatMessages = useRepoChat(owner, name, branch?.commitSha);
   const [fileText, setFileText] = useState('');
   const [aiBrief, setAiBrief] = useState('');
-  const [chatByPath, setChatByPath] = useState({});
   const [busyByPath, setBusyByPath] = useState({});
   const [errByPath, setErrByPath] = useState({});
   const [aiInput, setAiInput] = useState('');
-  const [sideTab, setSideTab] = useState('links'); // file panel: connections | ask AI
-  const [repoTab, setRepoTab] = useState('overview'); // repo panel: overview | ask & traces
+  const [sideTab, setSideTab] = useState('links'); // file panel: connections | chat
+  const [repoTab, setRepoTab] = useState('overview'); // repo panel: overview | chat
 
-  // "Ask the repo": an ordered walk through the files a question is about + persistent history
+  // "Ask the repo": an ordered walk through the files a question is about
   const [flow, setFlow] = useState(null);
   const [activeFlowId, setActiveFlowId] = useState(null);
   const [flowIdx, setFlowIdx] = useState(0);
@@ -295,18 +270,21 @@ export default function StarGraph({
   const [repoAskInput, setRepoAskInput] = useState('');
   const [flowBusy, setFlowBusy] = useState(false);
   const [flowErr, setFlowErr] = useState('');
-  const [repoHistory, setRepoHistory] = useState([]);
   const flowDrawRef = useRef(null);
   const flowMoved = useRef(false);
+  const repoChatScrollRef = useRef(null);
 
-  // Hydrate persistent repo Q&A / trace history for this repo + commit
   useEffect(() => {
     setFlow(null);
     setActiveFlowId(null);
     setFlowIdx(0);
     setFlowErr('');
-    setRepoHistory(readTraceHistory(owner, name, branch?.commitSha));
   }, [owner, name, branch?.commitSha]);
+
+  useEffect(() => {
+    if (repoChatScrollRef.current) repoChatScrollRef.current.scrollTop = repoChatScrollRef.current.scrollHeight;
+    if (chatScrollRef.current) chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+  }, [chatMessages, flowBusy, busyByPath, repoTab, sideTab]);
 
   // One-paragraph AI summary per file: hot files preload, niche files load when clicked.
   const [localAi, setLocalAi] = useState(false);
@@ -409,9 +387,9 @@ export default function StarGraph({
     [graph, selectedId],
   );
 
-  const aiMessages = selectedNode ? (chatByPath[selectedNode.path] || []) : [];
   const aiBusy = selectedNode ? Boolean(busyByPath[selectedNode.path]) : false;
   const aiErr = selectedNode ? (errByPath[selectedNode.path] || null) : null;
+  const exchangeCount = Math.ceil(chatMessages.length / 2);
 
   const ensureBrief = useCallback(async (node, hot = false) => {
     if (!aiOn || !node || briefReq.current.has(node.path)) return;
@@ -431,11 +409,10 @@ export default function StarGraph({
     }
   }, [aiOn, useLiveAi, owner, name, branch.commitSha, repo.private, tree, repoPaths]);
 
-  // new repo / commit: forget cached summaries and per-file chats
+  // new repo / commit: forget cached summaries
   useEffect(() => {
     briefReq.current = new Set();
     setBriefs({});
-    setChatByPath({});
     setBusyByPath({});
     setErrByPath({});
   }, [owner, name, branch.commitSha]);
@@ -613,25 +590,13 @@ export default function StarGraph({
     setFlowIdx(0);
     setSelectedId(null);
     setActiveFlowId(item.id);
-    setFlow({ kind: 'flow', question: item.question, intro: item.intro, stops: item.stops });
+    setFlow({ kind: 'flow', question: item.question || item.text, intro: item.text || item.intro, stops: item.stops });
   }
 
-  function removeHistoryItem(id) {
-    setRepoHistory((prev) => {
-      const next = prev.filter((x) => x.id !== id);
-      writeTraceHistory(owner, name, branch?.commitSha, next);
-      return next;
-    });
-    if (activeFlowId === id) {
-      setFlow(null);
-      setActiveFlowId(null);
-      setFlowIdx(0);
-    }
-  }
-
-  function clearHistory() {
-    setRepoHistory([]);
-    writeTraceHistory(owner, name, branch?.commitSha, []);
+  function handleClearChat() {
+    clearRepoChat(owner, name, branch?.commitSha);
+    setErrByPath({});
+    setFlowErr('');
     if (flow) {
       setFlow(null);
       setActiveFlowId(null);
@@ -644,8 +609,10 @@ export default function StarGraph({
     if (!q || flowBusy || !graph) return;
     setFlowErr('');
 
-    // Reuse an identical question already traced for this repo/commit instead of re-querying AI
-    const existing = repoHistory.find((h) => h.question.toLowerCase() === q.toLowerCase());
+    // Reuse an identical trace already in chat for this repo/commit
+    const existing = chatMessages.find(
+      (m) => m.role === 'assistant' && m.stops?.length && m.question?.toLowerCase() === q.toLowerCase(),
+    );
     if (existing) {
       setRepoTab('ask');
       setFlowQ('');
@@ -654,6 +621,13 @@ export default function StarGraph({
       return;
     }
 
+    appendRepoChat(owner, name, branch?.commitSha, {
+      role: 'user',
+      text: q,
+      scope: 'repo',
+    });
+    setFlowQ('');
+    setRepoAskInput('');
     setFlowBusy(true);
     setRepoTab('ask');
     setSelectedId(null);
@@ -701,26 +675,19 @@ export default function StarGraph({
         return;
       }
 
-      const entry = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      const saved = appendRepoChat(owner, name, branch?.commitSha, {
+        role: 'assistant',
+        text: result.intro || '',
+        scope: 'repo',
         question: q,
-        intro: result.intro || '',
         stops: result.stops,
         mode,
-        at: Date.now(),
-      };
-      setRepoHistory((prev) => {
-        const next = [entry, ...prev].slice(0, MAX_TRACE_HISTORY);
-        writeTraceHistory(owner, name, branch?.commitSha, next);
-        return next;
       });
       flowMoved.current = false;
       setFlowIdx(0);
       setSelectedId(null);
-      setActiveFlowId(entry.id);
+      setActiveFlowId(saved?.id || null);
       setFlow(result);
-      setFlowQ('');
-      setRepoAskInput('');
     } finally {
       setFlowBusy(false);
     }
@@ -730,14 +697,16 @@ export default function StarGraph({
     const q = qText.trim();
     if (!q || aiBusy || !selectedNode || !aiOn) return;
     const targetPath = selectedNode.path;
-    const priorHistory = chatByPath[targetPath] || [];
+    const priorHistory = chatMessages.slice(-8).map((m) => ({ role: m.role, text: m.text }));
     const contentSnap = fileText;
     setErrByPath((prev) => ({ ...prev, [targetPath]: null }));
     setSideTab('chat');
-    setChatByPath((prev) => ({
-      ...prev,
-      [targetPath]: [...(prev[targetPath] || []), { role: 'user', text: q }],
-    }));
+    appendRepoChat(owner, name, branch?.commitSha, {
+      role: 'user',
+      text: q,
+      scope: 'file',
+      path: targetPath,
+    });
     setAiInput('');
     setBusyByPath((prev) => ({ ...prev, [targetPath]: true }));
     try {
@@ -753,10 +722,12 @@ export default function StarGraph({
             repoPaths,
             history: priorHistory,
           });
-      setChatByPath((prev) => ({
-        ...prev,
-        [targetPath]: [...(prev[targetPath] || []), { role: 'assistant', text: res.answer }],
-      }));
+      appendRepoChat(owner, name, branch?.commitSha, {
+        role: 'assistant',
+        text: res.answer,
+        scope: 'file',
+        path: targetPath,
+      });
     } catch (e) {
       setErrByPath((prev) => ({ ...prev, [targetPath]: e }));
     } finally {
@@ -1354,7 +1325,7 @@ export default function StarGraph({
                 disabled={flowBusy}
                 maxLength={300}
               />
-              <button className="btn main sm" type="submit" disabled={flowBusy || !flowQ.trim()}>{flowBusy ? 'Tracing…' : 'Trace it'}</button>
+              <button className="btn main sm" type="submit" disabled={flowBusy || !flowQ.trim()}>{flowBusy ? 'Sending…' : 'Send'}</button>
             </div>
             {flowErr && <p className="sg-ask-err">{flowErr}</p>}
           </form>
@@ -1413,7 +1384,7 @@ export default function StarGraph({
               {nodeRoleLabel(selectedNode)}
             </span>
           ) : (
-            <span>{repoTab === 'ask' ? 'REPO Q&A & TRACES' : 'GRAPH OVERVIEW'}</span>
+            <span>{repoTab === 'ask' ? 'REPO CHAT' : 'GRAPH OVERVIEW'}</span>
           )}
           {selectedNode ? (
             <button className="btn sm" onClick={() => setSelectedId(null)} aria-label="Back to overview" title="Back to overview">✕</button>
@@ -1431,7 +1402,7 @@ export default function StarGraph({
                 Overview
               </button>
               <button role="tab" aria-selected={repoTab === 'ask'} className={repoTab === 'ask' ? 'on' : ''} onClick={() => setRepoTab('ask')}>
-                ✦ Ask &amp; Traces {repoHistory.length > 0 && <em className="mono">{repoHistory.length}</em>}
+                ✦ Chat {exchangeCount > 0 && <em className="mono">{exchangeCount}</em>}
               </button>
             </div>
 
@@ -1514,28 +1485,20 @@ export default function StarGraph({
               </div>
             ) : (
               <>
-                <div className="sg-pane sg-trace-pane">
-                  {repoHistory.length > 0 && (
+                <div className="sg-pane sg-trace-pane" ref={repoChatScrollRef}>
+                  {chatMessages.length > 0 && (
                     <div className="sg-chat-bar mono">
-                      <span>{repoHistory.length} {repoHistory.length === 1 ? 'trace' : 'traces'} saved</span>
-                      <button type="button" className="sg-clear-link mono" onClick={clearHistory}>
+                      <span>{exchangeCount} {exchangeCount === 1 ? 'exchange' : 'exchanges'}</span>
+                      <button type="button" className="sg-clear-link mono" onClick={handleClearChat}>
                         clear all
                       </button>
                     </div>
                   )}
 
-                  {flowBusy && (
-                    <div className="sg-trace-card is-loading">
-                      <Spinner label="Tracing across the repo…" />
-                    </div>
-                  )}
-
-                  {flowErr && <p className="flag r">{flowErr}</p>}
-
-                  {repoHistory.length === 0 && !flowBusy && (
+                  {chatMessages.length === 0 && !flowBusy && (
                     <div className="sg-chat-empty">
                       <p className="sg-none">
-                        Ask anything about <code>{owner}/{name}</code> to trace how files work together. Every question and trace is saved here so you can read or replay it anytime.
+                        One chat for <code>{owner}/{name}</code> — repo traces, file questions, and code selections all stay together here.
                       </p>
                       <div className="sg-chat-starters">
                         {REPO_ASK_PROMPTS.map((q) => (
@@ -1548,76 +1511,83 @@ export default function StarGraph({
                     </div>
                   )}
 
-                  <div className="sg-trace-list">
-                    {repoHistory.map((item) => {
-                      const isActive = Boolean(flow && activeFlowId === item.id);
-                      return (
-                        <article key={item.id} className={`sg-trace-card ${isActive ? 'is-active' : ''}`}>
-                          <div className="sg-trace-head">
-                            <strong className="sg-trace-q">{item.question}</strong>
+                  {chatMessages.map((m) => {
+                    const isActiveTrace = Boolean(flow && activeFlowId === m.id);
+                    return (
+                      <div key={m.id} className={`ask-msg ${m.role} ${isActiveTrace ? 'is-active-trace' : ''}`}>
+                        <div className="ask-msg-meta mono">
+                          <span className="ask-who">{m.role === 'user' ? 'You' : 'RepoScope'}</span>
+                          {m.path && (
                             <button
                               type="button"
-                              className="sg-trace-del"
-                              onClick={() => removeHistoryItem(item.id)}
-                              aria-label="Remove trace from history"
-                              title="Remove from history"
+                              className="ask-ctx-chip"
+                              onClick={() => focusOrOpenPath(m.path)}
+                              title={`Focus ${m.path}`}
                             >
-                              ✕
+                              {m.path.split('/').pop()}
+                              {m.selection ? `:${m.selection.start}${m.selection.end && m.selection.end !== m.selection.start ? `-${m.selection.end}` : ''}` : ''}
                             </button>
-                          </div>
-
-                          <div className="sg-trace-meta mono">
-                            <span className={`sg-trace-badge ${item.mode === 'ai' ? 'is-ai' : ''}`}>
-                              {item.mode === 'ai' ? '✦ AI trace' : 'Keyword trace'}
-                            </span>
-                            <span>{item.stops.length} {item.stops.length === 1 ? 'stop' : 'stops'}</span>
-                            {item.at && <span>· {ago(new Date(item.at).toISOString())}</span>}
-                          </div>
-
-                          {item.intro && (
-                            <div className="sg-trace-ans">
-                              <RichInline text={item.intro} onPickPath={focusOrOpenPath} />
-                            </div>
                           )}
+                          {m.role === 'assistant' && m.stops?.length > 0 && (
+                            <span className="ask-ctx-chip is-trace">
+                              {m.mode === 'ai' ? '✦ AI trace' : 'Trace'} · {m.stops.length}
+                            </span>
+                          )}
+                          {m.at && <span className="ask-msg-time">{ago(new Date(m.at).toISOString())}</span>}
+                        </div>
 
-                          <ol className="sg-trace-stops mono">
-                            {item.stops.map((st, idx) => {
-                              const isCurrentStop = isActive && flowIdx === idx;
-                              return (
-                                <li key={`${st.path}-${idx}`}>
-                                  <button
-                                    type="button"
-                                    className={isCurrentStop ? 'is-cur' : ''}
-                                    onClick={() => {
-                                      if (isActive) {
-                                        flowMoved.current = true;
-                                        setFlowIdx(idx);
-                                      } else {
-                                        focusOrOpenPath(st.path);
-                                      }
-                                    }}
-                                    title={st.explanation || st.path}
-                                  >
-                                    <span className="sg-stop-num">{idx + 1}</span>
-                                    <span className="sg-stop-name">{st.path.split('/').pop()}</span>
-                                    {st.role && <span className="sg-stop-role">{st.role}</span>}
-                                  </button>
-                                </li>
-                              );
-                            })}
-                          </ol>
+                        {m.role === 'assistant'
+                          ? <RichInline text={m.text} onPickPath={focusOrOpenPath} />
+                          : <p>{m.text}</p>}
 
-                          <div className="sg-trace-actions">
-                            {isActive ? (
-                              <button type="button" className="btn sm" onClick={onTourClose}>Hide from graph</button>
-                            ) : (
-                              <button type="button" className="btn sm main" onClick={() => replayHistoryItem(item)}>▸ Replay on graph</button>
-                            )}
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
+                        {m.role === 'assistant' && m.stops?.length > 0 && (
+                          <>
+                            <ol className="sg-trace-stops mono">
+                              {m.stops.map((st, idx) => {
+                                const isCurrentStop = isActiveTrace && flowIdx === idx;
+                                return (
+                                  <li key={`${st.path}-${idx}`}>
+                                    <button
+                                      type="button"
+                                      className={isCurrentStop ? 'is-cur' : ''}
+                                      onClick={() => {
+                                        if (isActiveTrace) {
+                                          flowMoved.current = true;
+                                          setFlowIdx(idx);
+                                        } else {
+                                          focusOrOpenPath(st.path);
+                                        }
+                                      }}
+                                      title={st.explanation || st.path}
+                                    >
+                                      <span className="sg-stop-num">{idx + 1}</span>
+                                      <span className="sg-stop-name">{st.path.split('/').pop()}</span>
+                                      {st.role && <span className="sg-stop-role">{st.role}</span>}
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ol>
+                            <div className="sg-trace-actions">
+                              {isActiveTrace ? (
+                                <button type="button" className="btn sm" onClick={onTourClose}>Hide from graph</button>
+                              ) : (
+                                <button type="button" className="btn sm main" onClick={() => replayHistoryItem(m)}>▸ Replay on graph</button>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {flowBusy && (
+                    <div className="ask-msg assistant">
+                      <Spinner label="Tracing across the repo…" />
+                    </div>
+                  )}
+
+                  {flowErr && <p className="flag r">{flowErr}</p>}
                 </div>
 
                 <div className="sg-ask-foot">
@@ -1632,7 +1602,7 @@ export default function StarGraph({
                       maxLength={300}
                     />
                     <button className="btn main sm" type="submit" disabled={flowBusy || !repoAskInput.trim()}>
-                      {flowBusy ? '…' : 'Trace'}
+                      {flowBusy ? '…' : 'Send'}
                     </button>
                   </form>
                 </div>
@@ -1702,7 +1672,7 @@ export default function StarGraph({
                 Connections <em className="mono">{selectedNode.fanIn + selectedNode.fanOut}</em>
               </button>
               <button role="tab" aria-selected={sideTab === 'chat'} className={sideTab === 'chat' ? 'on' : ''} onClick={() => setSideTab('chat')}>
-                ✦ Ask {aiMessages.length > 0 && <em className="mono">{Math.ceil(aiMessages.length / 2)}</em>}
+                ✦ Chat {exchangeCount > 0 && <em className="mono">{exchangeCount}</em>}
               </button>
             </div>
 
@@ -1755,28 +1725,17 @@ export default function StarGraph({
 
               {sideTab === 'chat' && (
                 <>
-                  {aiMessages.length > 0 && (
+                  {chatMessages.length > 0 && (
                     <div className="sg-chat-bar mono">
-                      <span>{Math.ceil(aiMessages.length / 2)} {Math.ceil(aiMessages.length / 2) === 1 ? 'exchange' : 'exchanges'}</span>
-                      <button
-                        type="button"
-                        className="sg-clear-link mono"
-                        onClick={() => {
-                          setChatByPath((prev) => {
-                            const next = { ...prev };
-                            delete next[selectedNode.path];
-                            return next;
-                          });
-                          setErrByPath((prev) => ({ ...prev, [selectedNode.path]: null }));
-                        }}
-                      >
-                        clear
+                      <span>{exchangeCount} {exchangeCount === 1 ? 'exchange' : 'exchanges'}</span>
+                      <button type="button" className="sg-clear-link mono" onClick={handleClearChat}>
+                        clear all
                       </button>
                     </div>
                   )}
-                  {aiMessages.length === 0 && !aiBusy && (
+                  {chatMessages.length === 0 && !aiBusy && (
                     <div className="sg-chat-empty">
-                      <p className="sg-none">Ask anything about <code>{selectedNode.name}</code> — how it works, what it connects to, or potential edge cases.</p>
+                      <p className="sg-none">Ask anything about <code>{selectedNode.name}</code> — all file questions, code selections, and repo traces live in one chat.</p>
                       {canAsk && (
                         <div className="sg-chat-starters">
                           {GRAPH_PROMPTS.map((q) => (
@@ -1789,14 +1748,57 @@ export default function StarGraph({
                       )}
                     </div>
                   )}
-                  {aiMessages.map((m, i) => (
-                    <div key={i} className={`ask-msg ${m.role}`}>
-                      <span className="mono ask-who">{m.role === 'user' ? 'You' : 'RepoScope'}</span>
-                      {m.role === 'assistant'
-                        ? <RichInline text={m.text} onPickPath={focusOrOpenPath} />
-                        : <p>{m.text}</p>}
-                    </div>
-                  ))}
+                  {chatMessages.map((m) => {
+                    const isActiveTrace = Boolean(flow && activeFlowId === m.id);
+                    return (
+                      <div key={m.id} className={`ask-msg ${m.role} ${isActiveTrace ? 'is-active-trace' : ''}`}>
+                        <div className="ask-msg-meta mono">
+                          <span className="ask-who">{m.role === 'user' ? 'You' : 'RepoScope'}</span>
+                          {m.path && (
+                            <button
+                              type="button"
+                              className="ask-ctx-chip"
+                              onClick={() => focusOrOpenPath(m.path)}
+                              title={`Focus ${m.path}`}
+                            >
+                              {m.path.split('/').pop()}
+                              {m.selection ? `:${m.selection.start}${m.selection.end && m.selection.end !== m.selection.start ? `-${m.selection.end}` : ''}` : ''}
+                            </button>
+                          )}
+                          {m.role === 'assistant' && m.stops?.length > 0 && (
+                            <span className="ask-ctx-chip is-trace">
+                              {m.mode === 'ai' ? '✦ AI trace' : 'Trace'} · {m.stops.length}
+                            </span>
+                          )}
+                        </div>
+                        {m.role === 'assistant'
+                          ? <RichInline text={m.text} onPickPath={focusOrOpenPath} />
+                          : <p>{m.text}</p>}
+                        {m.role === 'assistant' && m.stops?.length > 0 && (
+                          <>
+                            <ol className="sg-trace-stops mono">
+                              {m.stops.map((st, idx) => (
+                                <li key={`${st.path}-${idx}`}>
+                                  <button type="button" onClick={() => focusOrOpenPath(st.path)} title={st.explanation || st.path}>
+                                    <span className="sg-stop-num">{idx + 1}</span>
+                                    <span className="sg-stop-name">{st.path.split('/').pop()}</span>
+                                    {st.role && <span className="sg-stop-role">{st.role}</span>}
+                                  </button>
+                                </li>
+                              ))}
+                            </ol>
+                            <div className="sg-trace-actions">
+                              {isActiveTrace ? (
+                                <button type="button" className="btn sm" onClick={onTourClose}>Hide from graph</button>
+                              ) : (
+                                <button type="button" className="btn sm main" onClick={() => replayHistoryItem(m)}>▸ Replay on graph</button>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
                   {aiBusy && (
                     <div className="ask-msg assistant">
                       <Spinner label={`Reading ${selectedNode.name}…`} />

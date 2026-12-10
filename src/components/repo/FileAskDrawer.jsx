@@ -5,6 +5,7 @@ import { askAboutFile, demoAskAboutFile, getLocalAiStatus } from '../../services
 import { friendly } from '../../services/errors';
 import { parseRef } from '../../lib/refs';
 import { findAnswer, findInRepo, isFindQuestion } from '../../lib/repoSearch';
+import { appendRepoChat, clearRepoChat, useRepoChat } from '../../lib/repoChat';
 import { Spinner } from '../ui/Spinner';
 
 const QUOTE_PROMPTS = ['Explain this', 'Why is it written this way?', 'Any bugs here?'];
@@ -64,12 +65,12 @@ function RichAnswer({ text, onNavigate }) {
 }
 
 /**
- * Slide-over AI panel scoped to the currently open file.
- * Click a quick prompt or type any question about what the file does.
+ * Slide-over AI panel connected to the unified repository chat.
+ * Shares history with Graph view's Ask & Traces chat so all repo, file, and line-selection Q&A live together.
  */
 export default function FileAskDrawer({ open, onClose, owner, name, commitSha, path, content, repoPaths, repo, branch, tree, quote, onClearQuote, demo, onNavigate }) {
   const { user } = useAuth();
-  const [messages, setMessages] = useState([]);
+  const messages = useRepoChat(owner, name, commitSha);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -83,18 +84,14 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
   const useLiveAi = Boolean(localAi || (user && !demo));
   const canUse = Boolean(demo || user || localAi);
 
-  // Reset conversation when switching to a different file
   useEffect(() => {
-    setMessages([]);
-    setInput('');
     setErr(null);
-    setBusy(false);
   }, [path, commitSha]);
 
   // Auto-scroll to newest message
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [messages, busy]);
+  }, [messages, busy, open]);
 
   if (!open) return null;
 
@@ -102,16 +99,27 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
     const q = questionText.trim();
     if (!q || busy || !canUse) return;
     setErr(null);
-    const sel = quote;
-    const nextHistory = [...messages, { role: 'user', text: sel ? `${q}  (lines ${sel.start}-${sel.end})` : q }];
-    setMessages(nextHistory);
+    const sel = quote ? { start: quote.start, end: quote.end, text: quote.text } : null;
+    const priorHistory = messages.slice(-8).map((m) => ({ role: m.role, text: m.text }));
+
+    appendRepoChat(owner, name, commitSha, {
+      role: 'user',
+      text: q,
+      scope: 'file',
+      path,
+      selection: sel ? { start: sel.start, end: sel.end } : null,
+    });
     setInput('');
     setBusy(true);
     try {
       // "where can I find…" questions search the whole repo (no AI call) and answer with jump links
       if (!sel && tree && repo && branch && isFindQuestion(q)) {
         const found = await findInRepo({ question: q, owner, name, repo, branch, tree });
-        setMessages((m) => [...m, { role: 'assistant', text: findAnswer(q, found) }]);
+        appendRepoChat(owner, name, commitSha, {
+          role: 'assistant',
+          text: findAnswer(q, found),
+          scope: 'repo',
+        });
         return;
       }
       const res = !useLiveAi
@@ -124,10 +132,16 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
             content,
             question: q,
             repoPaths,
-            history: messages,
+            history: priorHistory,
             selection: sel,
           });
-      setMessages((m) => [...m, { role: 'assistant', text: res.answer }]);
+      appendRepoChat(owner, name, commitSha, {
+        role: 'assistant',
+        text: res.answer,
+        scope: 'file',
+        path,
+        selection: sel ? { start: sel.start, end: sel.end } : null,
+      });
     } catch (e) {
       setErr(e);
     } finally {
@@ -138,13 +152,25 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
   const fileName = path.split('/').pop();
 
   return (
-    <aside className="ask-drawer" aria-label={`Ask AI about ${fileName}`}>
+    <aside className="ask-drawer" aria-label={`Repo chat — ${fileName}`}>
       <div className="ask-head">
         <div>
-          <span className="mono ask-kicker">✦ Ask about file</span>
+          <span className="mono ask-kicker">✦ Repo Chat</span>
           <h4 className="ask-file mono" title={path}>{fileName}</h4>
         </div>
-        <button className="btn sm" onClick={onClose} aria-label="Close AI panel">✕</button>
+        <div className="ask-head-acts">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              className="sg-clear-link mono"
+              onClick={() => clearRepoChat(owner, name, commitSha)}
+              title="Clear repo chat history"
+            >
+              clear
+            </button>
+          )}
+          <button className="btn sm" onClick={onClose} aria-label="Close AI panel">✕</button>
+        </div>
       </div>
 
       <div className="ask-body" ref={listRef}>
@@ -160,7 +186,7 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
         )}
         {messages.length === 0 && !quote && (
           <div className="ask-empty">
-            <p className="muted">Ask anything about <code>{fileName}</code> — what its job is, how it connects to other files, or what a tricky block does.</p>
+            <p className="muted">Ask anything about <code>{fileName}</code> or the repo — all questions and traces stay together here.</p>
             {canUse ? (
               <div className="ask-chips">
                 {QUICK_PROMPTS.map((q) => (
@@ -177,12 +203,43 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
           </div>
         )}
 
-        {messages.map((m, i) => (
-          <div key={i} className={`ask-msg ${m.role}`}>
-            <span className="mono ask-who">{m.role === 'user' ? 'You' : 'RepoScope AI'}</span>
+        {messages.map((m) => (
+          <div key={m.id} className={`ask-msg ${m.role}`}>
+            <div className="ask-msg-meta mono">
+              <span className="ask-who">{m.role === 'user' ? 'You' : 'RepoScope'}</span>
+              {m.path && (
+                <button
+                  type="button"
+                  className="ask-ctx-chip"
+                  onClick={() => onNavigate?.(m.path, m.selection || undefined)}
+                  title={`Open ${m.path}`}
+                >
+                  {m.path.split('/').pop()}
+                  {m.selection ? `:${m.selection.start}${m.selection.end && m.selection.end !== m.selection.start ? `-${m.selection.end}` : ''}` : ''}
+                </button>
+              )}
+              {m.scope === 'repo' && m.stops?.length > 0 && (
+                <span className="ask-ctx-chip is-trace">✦ {m.stops.length}-stop trace</span>
+              )}
+            </div>
+
             {m.role === 'assistant'
               ? <RichAnswer text={m.text} onNavigate={onNavigate} />
               : <p>{m.text}</p>}
+
+            {m.role === 'assistant' && m.stops?.length > 0 && (
+              <ol className="sg-trace-stops mono">
+                {m.stops.map((st, idx) => (
+                  <li key={`${st.path}-${idx}`}>
+                    <button type="button" onClick={() => onNavigate?.(st.path)} title={st.explanation || st.path}>
+                      <span className="sg-stop-num">{idx + 1}</span>
+                      <span className="sg-stop-name">{st.path.split('/').pop()}</span>
+                      {st.role && <span className="sg-stop-role">{st.role}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
           </div>
         ))}
 
@@ -208,7 +265,7 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
           <input
             type="text"
             className="field mono"
-            placeholder={quote ? 'Ask about the selection…' : `Ask, or "where can I find…"`}
+            placeholder={quote ? 'Ask about the selection…' : `Ask about ${fileName}, or "where can I find…"`}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={busy}
