@@ -141,6 +141,38 @@ export async function askRepoFlow({ owner, name, commitSha, question, candidates
   return invokeAI({ mode: 'ask-repo', owner, name, commitSha, question: (question || '').slice(0, 300), candidates: (candidates || []).slice(0, 10) });
 }
 
+/**
+ * Head-to-head verdict for two scanned repos.
+ * sides: [aiContextA, aiContextB]; metrics: { a: {...numbers}, b: {...numbers} }.
+ * Returns { verdict: { verdict, pickA, pickB, dimensions, differences, migration } }.
+ */
+export async function compareRepos({ a, b, sides, metrics }) {
+  return invokeAI({
+    mode: 'compare',
+    owner: a.owner,
+    name: a.name,
+    commitSha: a.commitSha,
+    b: { owner: b.owner, name: b.name, commitSha: b.commitSha },
+    sides,
+    metrics,
+  });
+}
+
+/** Follow-up question about a comparison. brief is a plain-text digest of both sides + verdict. Returns { answer }. */
+export async function askComparison({ a, b, brief, question, history }) {
+  return invokeAI({
+    mode: 'ask-compare',
+    owner: a.owner,
+    name: a.name,
+    commitSha: a.commitSha,
+    a: a.fullName,
+    bName: b.fullName,
+    brief: (brief || '').slice(0, 6000),
+    question: (question || '').slice(0, 600),
+    history: (history || []).slice(-6),
+  });
+}
+
 /* ==========================================================================
  * Demo / local preview helpers so /demo works end-to-end without Supabase keys.
  * ========================================================================== */

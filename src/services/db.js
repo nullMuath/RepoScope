@@ -160,3 +160,37 @@ export async function setFavorite(savedId, value) {
 export async function removeSaved(savedId) {
   return check(await db().from('saved_repos').delete().eq('id', savedId));
 }
+
+/* ---------- comparisons (saved head-to-heads) ---------- */
+
+/** True when the error means 003_comparisons.sql has not been applied yet. */
+export function isMissingTable(err) {
+  return /schema cache|does not exist/i.test(err?.message || '');
+}
+
+export async function listComparisonRows(limit = 60) {
+  return check(await db().from('comparisons')
+    .select('id, repo_a, repo_b, sha_a, sha_b, snapshot, verdict, is_favorite, created_at, updated_at')
+    .order('updated_at', { ascending: false })
+    .limit(limit));
+}
+
+export async function getComparisonRow(repoA, repoB) {
+  return check(await db().from('comparisons')
+    .select('id, repo_a, repo_b, sha_a, sha_b, snapshot, verdict, is_favorite, created_at, updated_at')
+    .eq('repo_a', repoA).eq('repo_b', repoB).maybeSingle());
+}
+
+export async function upsertComparisonRow(userId, row) {
+  return check(await db().from('comparisons')
+    .upsert({ ...row, user_id: userId, updated_at: new Date().toISOString() }, { onConflict: 'user_id,repo_a,repo_b' })
+    .select('id').single());
+}
+
+export async function setComparisonVerdict(repoA, repoB, verdict) {
+  return check(await db().from('comparisons').update({ verdict }).eq('repo_a', repoA).eq('repo_b', repoB));
+}
+
+export async function deleteComparisonRow(id) {
+  return check(await db().from('comparisons').delete().eq('id', id));
+}

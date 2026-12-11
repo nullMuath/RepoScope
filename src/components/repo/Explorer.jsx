@@ -13,6 +13,7 @@ import { ago, bytes, num } from '../../lib/format';
 import { renderMarkdown } from '../../lib/markdown';
 import { formatLines, parseLines } from '../../lib/refs';
 import { loadPreferences } from '../../lib/preferences';
+import { compareUrl } from '../../lib/compareUrl';
 import FileTree from './FileTree';
 import FileViewer from './FileViewer';
 import { RepoBrief, StackLayout, readmeOutline } from './QuickRead';
@@ -299,6 +300,7 @@ export default function Explorer({ owner, name, demo = false }) {
             <div><dt>Last commit</dt><dd>{ago(branch.date)}</dd></div>
           </dl>
           {saved === 'saved' && <span className="mono muted ex-saved">In library ✓</span>}
+          <Link className="btn sm" to={compareUrl(repo.full_name)} title={`Compare ${repo.name} with another repo`}>⇄ Compare</Link>
           <button className="btn sm ex-files-btn" onClick={() => setSideOpen((o) => !o)} aria-expanded={sideOpen}>Files</button>
         </div>
       </div>

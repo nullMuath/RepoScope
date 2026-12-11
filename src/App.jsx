@@ -51,7 +51,7 @@ export default function App() {
 
         <Route element={<AppShell />}>
           <Route path="/explore" element={<ExploreRoute />} />
-          <Route path="/compare" element={<Compare />} />
+          <Route path="/compare/*" element={<Compare />} />
           <Route path="/demo" element={<Demo />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/terms" element={<Terms />} />

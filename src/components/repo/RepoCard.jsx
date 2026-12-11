@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ago, num } from '../../lib/format';
+import { compareUrl } from '../../lib/compareUrl';
 
 /** One saved repo in the library grid. */
 export default function RepoCard({ saved, onFavorite, onRemove }) {
@@ -22,6 +23,7 @@ export default function RepoCard({ saved, onFavorite, onRemove }) {
                 {saved.is_favorite ? '♥' : '♡'}
               </button>
             )}
+            <Link className="chip" to={compareUrl(`${r.owner}/${r.name}`)} title={`Compare ${r.name} with another repo`}>⇄</Link>
             {onRemove && <button className="chip" onClick={() => onRemove(saved)} title="Remove from library">Remove</button>}
           </span>
         )}

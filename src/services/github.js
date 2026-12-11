@@ -413,3 +413,29 @@ export async function searchTrendingRepos({
 
   return items;
 }
+
+/**
+ * Repository search for pickers and "similar repos" suggestions.
+ * Returns compact items; cached 10 min so typing the same prefix twice costs nothing.
+ */
+export async function searchRepos(query, { perPage = 6, sort, signal } = {}) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+  const params = new URLSearchParams({ q: `${q} is:public`, per_page: String(perPage) });
+  if (sort) { params.set('sort', sort); params.set('order', 'desc'); }
+  const cacheKey = `search:v1:${q.toLowerCase()}:${perPage}:${sort || ''}`;
+  const data = await cached(
+    cacheKey,
+    () => api(`/search/repositories?${params}`, { cacheKey, ttlMs: EXPLORE_TTL_MS }),
+    signal,
+  );
+  return (data?.items || []).map((r) => ({
+    owner: r.owner?.login || '',
+    name: r.name,
+    fullName: r.full_name,
+    avatar: r.owner?.avatar_url || '',
+    description: r.description || '',
+    language: r.language || null,
+    stars: r.stargazers_count || 0,
+  }));
+}
