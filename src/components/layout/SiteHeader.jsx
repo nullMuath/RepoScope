@@ -1,5 +1,6 @@
 import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
+import mark from '../../assets/reposcope-mark.svg';
 import RepoLink from './RepoLink';
 import UserMenu from './UserMenu';
 
@@ -12,7 +13,7 @@ export default function SiteHeader() {
 
   return (
     <header className="app-header">
-      <Link className="logo" to="/"><i /><span>RepoScope</span></Link>
+      <Link className="logo" to="/"><img src={mark} alt="" width="30" height="30" /><span>RepoScope</span></Link>
       <RepoLink />
       {/* wait for the session, so signed-in people don't see the guest links flash by */}
       {!loading && (

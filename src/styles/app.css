@@ -1159,6 +1159,7 @@ html[data-code-wrap="true"] .code pre, html[data-code-wrap="true"] .code code { 
 /* phones: the mark alone stands in for the logo, so all four links fit */
 @media (max-width: 520px) {
   .app-header .logo span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0) }
+  .app-header .logo img { width: 24px; height: 24px }
   .app-header, .app-header nav { gap: 9px }
   .app-header .acts .btn { padding: 0 10px; font-size: 13px }
 }

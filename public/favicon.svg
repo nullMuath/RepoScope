@@ -1,1 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7fb4ff"/><stop offset="1" stop-color="#5b3df0"/></linearGradient></defs><rect width="32" height="32" fill="#06050d"/><rect x="9" y="9" width="14" height="14" fill="url(#g)" transform="rotate(45 16 16)"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 168 168" role="img" aria-label="RepoScope">
+  <path fill="#040309" d="M-4-4h168v168H-4z"/>
+  <defs><linearGradient id="rs-star" gradientUnits="userSpaceOnUse" x1="30" y1="110" x2="130" y2="50"><stop offset="0" stop-color="#3a22b8"/><stop offset="0.55" stop-color="#5b3df0"/><stop offset="1" stop-color="#9b6bff"/></linearGradient></defs>
+  <path fill="url(#rs-star)" d="M80 2Q101.84 58.16 158 80Q101.84 101.84 80 158Q58.16 101.84 2 80Q58.16 58.16 80 2Z"/>
+  <path fill="#e4deff" d="M75.47 80H84.53L52.533 140H43.467ZM75.47 80H84.53L116.53 140H107.47Z"/>
+  <g transform="translate(80 80) rotate(-34)"><path fill="#c9c0ff" d="M-64-10h17v20h-17z"/><path fill="#fff" d="M-48-14h67v28h-67z"/><path fill="#e4deff" d="M18-19h35v38h-35z"/><path fill="#c9c0ff" d="M52-23h12v46h-12z"/></g>
+  <circle cx="80" cy="80" r="7.5" fill="#5b3df0"/>
+</svg>

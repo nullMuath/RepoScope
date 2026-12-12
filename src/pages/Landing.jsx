@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
+import HeroMark from '../components/landing/HeroMark';
 import { mountLanding } from '../components/landing/mountLanding';
 import SiteFooter from '../components/layout/SiteFooter';
 import RepoLink from '../components/layout/RepoLink';
@@ -24,7 +25,7 @@ export default function Landing() {
           <div className="aurora" aria-hidden="true" />
           <aside className="rail mono" aria-hidden="true"><span className="v">Sample repository · branch main</span><span className="v">Scroll to inspect ←</span></aside>
           <div className="intro">
-            <h1 aria-label="RepoScope"><span aria-hidden="true">Repo</span><span className="out" aria-hidden="true">Scope</span></h1>
+            <h1 aria-label="RepoScope"><HeroMark /><span aria-hidden="true">Repo</span><span className="out" aria-hidden="true">Scope</span></h1>
             <p className="tag grain">see through your code</p>
             <p className="lead">Paste a GitHub repo. Get a map of every file, who touched it, and everything that quietly died along the way.</p>
             <div id="scan">

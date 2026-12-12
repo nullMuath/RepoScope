@@ -10,8 +10,14 @@
   .aurora .breathe{transform-origin:800px 1140px;animation:breathe 16s ease-in-out infinite alternate}
   .rail{position:relative;z-index:1;border-right:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;flex-direction:column;padding:20px 0;color:var(--t3)}
   .intro{position:relative;z-index:1;display:flex;flex-direction:column;justify-content:center;gap:30px;padding:40px 32px}
-  h1{font:800 clamp(76px,10.5vw,176px)/.82 var(--sans);letter-spacing:-.065em}
-  h1 span{display:block}
+  h1{font:800 clamp(76px,10.5vw,176px)/.82 var(--sans);letter-spacing:-.065em;position:relative}
+  h1 span{display:block;position:relative}
+  /* the logo stands on the word "Scope", sized in em so it follows the title */
+  .hero-mark{position:absolute;left:1.98em;top:-.265em;width:1.5em;height:1.5em;overflow:visible;pointer-events:none}
+  .hm-star{transform-origin:80px 80px;filter:drop-shadow(0 0 22px rgb(91 61 240/.55));animation:hm-star .9s cubic-bezier(.2,.8,.2,1) both}
+  .hm-tube{transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+  .hm-beam{animation:hm-beam 1.2s .5s ease-out both}
+  @media (prefers-reduced-motion:reduce){.hm-star,.hm-beam{animation:none}}
   h1 .out{color:transparent;-webkit-text-stroke:1.5px #fff;margin-left:.32em}
   .tag{margin-top:-14px}
   .intro .scanform{position:relative}
@@ -222,3 +228,5 @@
     .tl{padding-left:0}.stage svg{height:auto}.paste{margin:0}.ctlrow{gap:10px}.dragme{font-size:22px}
   }
 }
+@keyframes hm-star{from{transform:scale(.4) rotate(-45deg);opacity:0}}
+@keyframes hm-beam{from{opacity:0}}

@@ -42,8 +42,8 @@ button, input, textarea, select { font-family: inherit }
 .arr.b { opacity: .5; stroke-width: 1.6 }
 
 /* logo */
-.logo { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -.02em }
-.logo i { width: 14px; height: 14px; background: linear-gradient(135deg, var(--sky), var(--violet)); rotate: 45deg }
+.logo { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: -.02em }
+.logo img { width: 30px; height: 30px; flex: none }
 
 /* spinner */
 .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: #fff; animation: spin .8s linear infinite; flex: none }
