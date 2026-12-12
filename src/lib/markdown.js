@@ -175,6 +175,9 @@ export function renderMarkdown(source, { owner, name, ref, baseDir = '' } = {}) 
       'controls', 'poster', 'playsinline', 'muted', 'loop', 'autoplay',
       'type', 'checked', 'disabled',
     ],
+    // a README must not be able to draw a fake login form or cover the page
+    FORBID_TAGS: ['form', 'button', 'select', 'option', 'textarea', 'fieldset', 'label', 'style', 'dialog'],
+    FORBID_ATTR: ['style'],
   });
 
   // DOM post-processing for raw HTML media, dark-mode <picture>, alerts, heading IDs, and tables
@@ -182,6 +185,13 @@ export function renderMarkdown(source, { owner, name, ref, baseDir = '' } = {}) 
   const tpl = document.createElement('template');
   tpl.innerHTML = cleanHtml;
   const root = tpl.content;
+
+  // 0. Only checkboxes and our own highlighting classes survive from repo-written HTML
+  for (const el of root.querySelectorAll('input:not([type="checkbox"])')) el.remove();
+  for (const el of root.querySelectorAll('[class]')) {
+    const keep = [...el.classList].filter((c) => /^(hljs|md-code$|language-)|_$/.test(c));
+    if (keep.length) el.className = keep.join(' '); else el.removeAttribute('class');
+  }
 
   // 1. Rewrite ALL <img> elements (including raw HTML <img>)
   for (const img of root.querySelectorAll('img')) {

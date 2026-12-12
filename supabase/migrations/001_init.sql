@@ -142,4 +142,5 @@ drop policy if exists "usage read own" on public.ai_usage;
 create policy "usage read own" on public.ai_usage for select to authenticated using (user_id = auth.uid());
 
 -- Make yourself admin after your first sign-in:
---   update public.profiles set role = 'admin' where github_login = '<your-github-username>';
+-- (by account id: github_login is editable by its owner, so it proves nothing)
+--   update public.profiles set role = 'admin' where id = '<user id from Authentication -> Users>';

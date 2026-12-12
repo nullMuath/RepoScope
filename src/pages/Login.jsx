@@ -6,11 +6,7 @@ import GitHubButton from '../components/auth/GitHubButton';
 import { FullPageSpinner } from '../components/ui/Spinner';
 import { friendly } from '../services/errors';
 import { getLocalAiStatus } from '../services/ai';
-
-/** Only allow same-site paths in ?next= so the login can't be used to bounce people elsewhere. */
-export function safeNext(next) {
-  return next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard';
-}
+import { safeNext } from '../lib/redirect';
 
 export function passwordScore(pw) {
   if (!pw) return { score: 0, label: '' };
@@ -297,7 +293,7 @@ export default function Login() {
         )}
 
         <p className="mono fine">
-          GitHub sign-in only asks for your public profile — never write access to your repos.
+          GitHub sign-in only asks for your public profile, never write access to your repos.
           By continuing you agree to the <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy policy</Link>.
         </p>
         <p className="hand auth-aside">{mode === 'signup' ? 'takes 10 seconds' : 'github or email'}</p>

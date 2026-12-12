@@ -20,15 +20,17 @@ const sections = [
     body: (
       <>
         <h3>From GitHub, when you sign in</h3>
-        <p>Your GitHub user ID, username, display name, avatar URL, and email address (if GitHub shares it). We request the <code>read:user</code> scope only, which does not let us change anything on your account or in your repositories.</p>
+        <p>Your GitHub user ID, username, display name, avatar URL, and email address (if GitHub shares it). We only request the <code>read:user</code> scope, which shows us your public repositories and does not let us change anything.</p>
+        <h3>If you sign in with email</h3>
+        <p>Your email address and password. Supabase handles the password and stores it only as a one-way hash, so nobody can read it, including us.</p>
         <h3>GitHub access token</h3>
-        <p>GitHub gives us a token so we can call the GitHub API on your behalf with a higher rate limit. It is kept in your browser's session storage and is deleted when you close the tab or sign out. It is not stored in our database.</p>
+        <p>GitHub gives us a token so we can call the GitHub API on your behalf with a higher rate limit. It is kept in your browser's session storage and is deleted when you close the tab or sign out. It is never stored in our database.</p>
         <h3>What you do in RepoScope</h3>
-        <p>The repos you open (owner, name, description, stars, language), when you last opened them, and whether you marked them as favorites. Profile edits you make (display name, bio).</p>
+        <p>The repos you open (owner, name, description, stars, language), when you last opened them, and whether you marked them as favorites. The comparisons you run. Profile edits you make (display name, bio).</p>
         <h3>AI summaries</h3>
-        <p>The summary text, the repo and commit it belongs to, and when it was created, so the same commit doesn't need to be summarized twice. We also count how many summaries you request per day to enforce a fair-use limit.</p>
+        <p>The summary text, the repo and commit it belongs to, and when it was created, so the same commit doesn't need to be summarized twice. Only your own account can read it. We also count how many summaries you request per day to enforce a fair-use limit.</p>
         <h3>What we don't collect</h3>
-        <p>No passwords, no payment details, no analytics or advertising trackers, no third-party cookies. We don't store the contents of your source files in our database.</p>
+        <p>No payment details, no analytics or advertising trackers, no third-party cookies. We don't store the contents of your source files in our database.</p>
       </>
     ),
   },
@@ -52,8 +54,8 @@ const sections = [
         <ul>
           <li><b>GitHub</b>: sign-in, and the API requests that load repositories.</li>
           <li><b>Supabase</b>: hosts our database and sign-in system.</li>
-          <li><b>Google (Gemini API)</b>: receives the repo description you send when you click "Summarize with AI". It does not receive your name or email.</li>
-          <li><b>Vercel</b>: hosts the website and sees standard request logs (IP address, browser).</li>
+          <li><b>Google (Gemini API)</b>: receives the parts of a repo needed to answer you: file names, the README, manifest files, and the files you open or ask about, along with your question. Text that looks like a password or key is blanked out first. It does not receive your name or email.</li>
+          <li><b>Vercel</b>: hosts the website and sees standard request logs (IP address, browser, and the address of the page you open, which includes the repo's name).</li>
         </ul>
         <p>We don't sell or rent personal data. We'd only disclose it if the law required us to.</p>
       </>
@@ -61,11 +63,11 @@ const sections = [
   },
   {
     id: 'private-repos', title: 'Private repositories',
-    body: <p>With the <code>read:user</code> scope, RepoScope can only read public repositories. If private-repo support is added later, it will ask for that permission separately and this policy will be updated first.</p>,
+    body: <p>RepoScope only works with public repositories. It can't open private ones: we never ask GitHub for that permission, and our server refuses them. If that changes, it will need your permission first and this policy will be updated before it does.</p>,
   },
   {
     id: 'storage', title: 'Cookies and local storage',
-    body: <p>We use your browser's local storage to keep you signed in (Supabase session) and session storage for the GitHub token. These are needed for the app to work. We don't use cookies for tracking.</p>,
+    body: <p>We use your browser's local storage to keep you signed in (Supabase session) and to remember public repos, AI answers and chats so pages open faster, and session storage for the GitHub token. Signing out clears all of it except display preferences. These are needed for the app to work. We don't use cookies for tracking.</p>,
   },
   {
     id: 'retention', title: 'How long we keep it',
@@ -82,7 +84,7 @@ const sections = [
   },
   {
     id: 'security', title: 'Security',
-    body: <p>Data is sent over HTTPS. Database access is protected by row-level security, so each account can only read its own library and profile. API keys for the AI provider stay on the server and are never sent to your browser. No system is perfectly secure, but we try hard.</p>,
+    body: <p>Data is sent over HTTPS. Database access is protected by row-level security, so each account can only read its own library, summaries and profile. API keys for the AI provider stay on the server and are never sent to your browser. No system is perfectly secure, but we try hard.</p>,
   },
   {
     id: 'children', title: 'Children',

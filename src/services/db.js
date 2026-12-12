@@ -104,7 +104,8 @@ export async function clearSavedRepos(userId) {
   return check(await db().from('saved_repos').delete().eq('user_id', userId));
 }
 
-export async function deleteOwnAccount() {
+export async function deleteOwnAccount(userId) {
+  if (userId) await db().storage.from('avatars').remove([`${userId}/avatar.jpg`]).catch(() => {}); // files don't go with the account
   const { error } = await db().rpc('delete_own_account');
   if (error) {
     if (/function .*delete_own_account/i.test(error.message)) {
@@ -114,9 +115,10 @@ export async function deleteOwnAccount() {
   }
 }
 
-/* ---------- repos (shared cache of GitHub metadata) ---------- */
-async function upsertRepo(meta) {
+/* ---------- repos (this account's own records of public repos) ---------- */
+async function upsertRepo(userId, meta) {
   const row = {
+    added_by: userId,
     owner: meta.owner.login,
     name: meta.name,
     description: meta.description,
@@ -125,17 +127,17 @@ async function upsertRepo(meta) {
     forks: meta.forks_count,
     language: meta.language,
     html_url: meta.html_url,
-    is_private: meta.private,
+    is_private: false,
     updated_at: new Date().toISOString(),
   };
-  return check(await db().from('repos').upsert(row, { onConflict: 'owner,name' }).select('id').single());
+  return check(await db().from('repos').upsert(row, { onConflict: 'added_by,owner,name' }).select('id').single());
 }
 
 /* ---------- library (saved_repos) ---------- */
 
 /** Add a repo to the user's library, or bump it to the top if it's already there. */
 export async function saveRepo(userId, meta) {
-  const { id: repo_id } = await upsertRepo(meta);
+  const { id: repo_id } = await upsertRepo(userId, meta);
   return check(await db().from('saved_repos')
     .upsert({ user_id: userId, repo_id, last_opened_at: new Date().toISOString() }, { onConflict: 'user_id,repo_id' })
     .select('id, is_favorite').single());

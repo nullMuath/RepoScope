@@ -3,5 +3,5 @@ export const SITE = {
   name: 'RepoScope',
   // TODO: set a real contact address for privacy requests (a team address, not a personal one if you prefer)
   contactEmail: 'reposcope.team@example.com',
-  updated: 'December 6, 2026',
+  updated: 'December 13, 2026',
 };

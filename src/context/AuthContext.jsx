@@ -1,13 +1,15 @@
 import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../services/supabase';
-import { setGitHubToken } from '../services/github';
+import { hasGitHubToken, saveGitHubToken } from '../services/github';
 import { deleteOwnAccount, getProfile } from '../services/db';
 import { AppError } from '../services/errors';
+import { clearDeviceData } from '../lib/deviceData';
+import { rememberNext } from '../lib/redirect';
 
 export const AuthContext = createContext(null);
 
-// Supabase does not keep or refresh the GitHub token itself, so we hold it for the browser session only.
-const TOKEN_KEY = 'rs_gh_token';
+// read:user: public profile and public repos only. We never ask for write access.
+const SCOPES = 'read:user';
 
 function requireSupabase() {
   if (!supabase) throw new AppError('config', 'Supabase is not configured yet. Add your keys to .env.');
@@ -21,8 +23,8 @@ export function AuthProvider({ children }) {
   const [isRecovery, setIsRecovery] = useState(false);
 
   useEffect(() => {
-    setGitHubToken(sessionStorage.getItem(TOKEN_KEY));
-    if (!supabase) return;
+    if (!supabase) return undefined;
+    let current = null; // whose data is in memory
 
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
@@ -30,17 +32,23 @@ export function AuthProvider({ children }) {
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
-      setSession(s);
-      if (s?.provider_token) {
-        sessionStorage.setItem(TOKEN_KEY, s.provider_token);
-        setGitHubToken(s.provider_token);
+      const next = s?.user?.id || null;
+      if (current && next !== current) {
+        // signed out or switched account, maybe in another tab: start clean, in storage and in memory
+        clearDeviceData();
+        saveGitHubToken(null);
+        if (s?.provider_token) saveGitHubToken(s.provider_token); // the new account's
+        window.location.replace('/');
+        return;
       }
+      current = next;
+      if (s?.provider_token) saveGitHubToken(s.provider_token);
+      setSession(s);
       if (event === 'PASSWORD_RECOVERY') {
         setIsRecovery(true);
       }
       if (event === 'SIGNED_OUT') {
-        sessionStorage.removeItem(TOKEN_KEY);
-        setGitHubToken(null);
+        saveGitHubToken(null);
         setProfile(null);
         setIsRecovery(false);
       }
@@ -57,9 +65,14 @@ export function AuthProvider({ children }) {
 
   const signInWithGitHub = useCallback(async (next = '/dashboard') => {
     const client = requireSupabase();
-    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
-    // read:user only: we never ask for write access to anyone's repos.
-    const { error } = await client.auth.signInWithOAuth({ provider: 'github', options: { redirectTo, scopes: 'read:user' } });
+    rememberNext(next);
+    const options = { redirectTo: `${window.location.origin}/auth/callback`, scopes: SCOPES };
+    const { data } = await client.auth.getUser().catch(() => ({ data: null }));
+    // signed in with email only: add GitHub to this account instead of switching to another one
+    const link = data?.user && !data.user.identities?.some((i) => i.provider === 'github');
+    const { error } = await (link
+      ? client.auth.linkIdentity({ provider: 'github', options })
+      : client.auth.signInWithOAuth({ provider: 'github', options }));
     if (error) throw error;
   }, []);
 
@@ -110,8 +123,8 @@ export function AuthProvider({ children }) {
 
   const linkGitHub = useCallback(async () => {
     const client = requireSupabase();
-    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent('/profile?tab=security')}`;
-    const { error } = await client.auth.linkIdentity({ provider: 'github', options: { redirectTo, scopes: 'read:user' } });
+    rememberNext('/profile?tab=security');
+    const { error } = await client.auth.linkIdentity({ provider: 'github', options: { redirectTo: `${window.location.origin}/auth/callback`, scopes: SCOPES } });
     if (error) throw error;
   }, []);
 
@@ -124,27 +137,27 @@ export function AuthProvider({ children }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    sessionStorage.removeItem(TOKEN_KEY);
-    setGitHubToken(null);
-    if (supabase) await supabase.auth.signOut();
+    saveGitHubToken(null);
+    if (supabase) await supabase.auth.signOut({ scope: 'local' });
+    clearDeviceData();
   }, []);
 
   const signOutAll = useCallback(async () => {
-    sessionStorage.removeItem(TOKEN_KEY);
-    setGitHubToken(null);
+    saveGitHubToken(null);
     if (supabase) await supabase.auth.signOut({ scope: 'global' });
+    clearDeviceData();
   }, []);
 
   const deleteAccount = useCallback(async () => {
-    await deleteOwnAccount();
-    sessionStorage.removeItem(TOKEN_KEY);
-    setGitHubToken(null);
+    await deleteOwnAccount(userId);
+    saveGitHubToken(null);
     if (supabase) {
-      try { await supabase.auth.signOut(); } catch { /* user already deleted */ }
+      try { await supabase.auth.signOut({ scope: 'local' }); } catch { /* user already deleted */ }
     }
+    clearDeviceData();
     setSession(null);
     setProfile(null);
-  }, []);
+  }, [userId]);
 
   const value = useMemo(() => {
     const user = session?.user ?? null;
@@ -168,7 +181,7 @@ export function AuthProvider({ children }) {
       displayName: profile?.display_name || meta.full_name || meta.user_name || emailFallback || 'there',
       avatarUrl: profile?.avatar_url || meta.avatar_url || null,
       githubLogin: profile?.github_login || meta.user_name || null,
-      hasGitHubToken: Boolean(sessionStorage.getItem(TOKEN_KEY)),
+      hasGitHubToken: hasGitHubToken(),
       signInWithGitHub,
       signInWithEmail,
       signUpWithEmail,

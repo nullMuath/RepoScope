@@ -9,7 +9,7 @@ const sections = [
   },
   {
     id: 'account', title: 'Your account',
-    body: <p>You sign in with your GitHub account and you're responsible for what happens under it. You must be at least 13 and allowed to use GitHub. Keep your GitHub account secure; we never see your password.</p>,
+    body: <p>You sign in with GitHub or with email and password, and you're responsible for what happens under your account. You must be at least 13 and allowed to use GitHub. Keep your accounts secure; we never see your GitHub password.</p>,
   },
   {
     id: 'acceptable', title: 'Acceptable use',

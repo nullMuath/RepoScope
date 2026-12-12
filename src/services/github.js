@@ -4,6 +4,7 @@
  * - File contents and public READMEs come from raw.githubusercontent.com (not counted against the API limit).
  * - Results are cached in memory + localStorage with ETag revalidation (304s cost 0 quota) and
  *   stale-on-rate-limit fallback so revisiting repos never burns quota or breaks.
+ * - Public repos only, and nothing here ever writes to GitHub: every request is a GET.
  */
 import { AppError } from './errors';
 
@@ -15,9 +16,20 @@ const MUTABLE_TTL_MS = 15 * 60 * 1000;      // 15 min for repo meta, branch head
 const IMMUTABLE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hr for SHA-pinned trees
 const MAX_STORED_CHARS = 450_000;           // skip persisting giant trees (>450 KB) to protect localStorage quota
 
+// The GitHub token lives in session storage: it is gone when the tab closes or the user signs out.
+const TOKEN_KEY = 'rs_gh_token';
 let token = null;
-/** Set by AuthContext after GitHub sign-in. */
-export function setGitHubToken(t) { token = t || null; }
+try { token = sessionStorage.getItem(TOKEN_KEY); } catch { /* storage unavailable: memory only */ }
+
+export const hasGitHubToken = () => Boolean(token);
+export function saveGitHubToken(t) {
+  if ((t || null) === token) return;
+  token = t || null;
+  try {
+    if (token) sessionStorage.setItem(TOKEN_KEY, token); else sessionStorage.removeItem(TOKEN_KEY);
+  } catch { /* storage unavailable: memory only */ }
+  cache.clear(); // answers depend on what the token can see
+}
 
 /* ---------- server-side GitHub proxy (Vite dev middleware or Vercel serverless /api/github) ---------- */
 let proxyStatus = { at: 0, configured: false };
@@ -191,10 +203,14 @@ const repoPath = (owner, name) => `/repos/${encodeURIComponent(owner)}/${encodeU
 
 /* ---------- endpoints ---------- */
 
-/** Repo metadata: description, stars, default branch, size, private flag... */
+/** Repo metadata: description, stars, default branch, size... Private repos are refused here, so nothing else loads. */
 export const getRepo = (owner, name, opts) => {
   const key = `repo:${owner.toLowerCase()}/${name.toLowerCase()}`;
-  return cached(key, () => api(repoPath(owner, name), { cacheKey: key, ttlMs: MUTABLE_TTL_MS }), opts?.signal);
+  return cached(key, async () => {
+    const repo = await api(repoPath(owner, name), { cacheKey: key, ttlMs: MUTABLE_TTL_MS });
+    if (repo.private) throw new AppError('not_found', 'RepoScope only opens public repos.');
+    return repo;
+  }, opts?.signal);
 };
 
 /** Branch head: returns { commitSha, treeSha, date, message }. */
@@ -378,7 +394,7 @@ export async function searchTrendingRepos({
   perPage = 24,
   signal,
 } = {}) {
-  const parts = [];
+  const parts = ['is:public'];
   const cleanQ = query.trim();
   if (cleanQ) parts.push(cleanQ);
 
@@ -401,7 +417,7 @@ export async function searchTrendingRepos({
     parts.push(`language:"${filter}"`);
   }
 
-  const q = parts.join(' ') || 'stars:>10000';
+  const q = parts.length > 1 ? parts.join(' ') : 'is:public stars:>10000';
   const apiSort = sort === 'forks' ? 'forks' : 'stars';
   const cacheKey = `explore:v1:${timeframe}:${filter}:${sort}:${cleanQ.toLowerCase()}`;
 

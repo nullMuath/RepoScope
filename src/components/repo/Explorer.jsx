@@ -257,7 +257,6 @@ export default function Explorer({ owner, name, demo = false }) {
           <p className="repochip mono">
             {demo && <span className="demo-pill">demo</span>}
             <a href={repo.html_url} target="_blank" rel="noreferrer">{repo.full_name}</a>
-            {repo.private && <span className="muted">private</span>}
           </p>
           <RepoSwitcher owner={owner} name={name} view={activeTab} />
           <BranchPicker owner={owner} name={name} current={branch.name} onPick={(b) => setParams(b === repo.default_branch ? {} : { ref: b })} />

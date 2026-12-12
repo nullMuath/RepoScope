@@ -1,82 +1,37 @@
 /**
  * Vercel Serverless Function: /api/github/[...path]
  *
- * Proxies public read-only GitHub REST API requests using a server-side GITHUB_TOKEN
- * (5,000 req/hr) plus Vercel Edge CDN caching so all visitors share cached responses
- * without ever exposing the token to the browser.
+ * Public read-only GitHub data through a server-side GITHUB_TOKEN (5,000 req/hr) plus CDN caching,
+ * without ever exposing the token to the browser. The checks live in ../_proxy.js.
  *
  * Set GITHUB_TOKEN in Vercel Project Settings -> Environment Variables
- * (use a Fine-grained token with "Public Repositories (read-only)" and no other permissions).
+ * (use a fine-grained token with "Public Repositories (read-only)" and no other permissions).
  */
-
-const ALLOWED_RE = /^\/(repos\/[^/]+\/[^/]+(\/(branches(\/[^?]+)?|languages|readme|git\/trees\/[0-9a-f]{40}))?|search\/repositories)$/i;
+import { proxyGitHub } from '../_proxy.js';
 
 export default async function handler(req, res) {
-  if (req.method !== 'GET') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
 
-  const ghToken = (process.env.GITHUB_TOKEN || '').trim();
-  const rawSegments = req.query.path;
-  const segments = Array.isArray(rawSegments) ? rawSegments : rawSegments ? [rawSegments] : [];
-  const subPath = '/' + segments.join('/');
-
-  if (subPath === '/status') {
+  const token = (process.env.GITHUB_TOKEN || '').trim();
+  const { path, ...rest } = req.query || {};
+  const segments = [].concat(path || []);
+  if (segments.join('/') === 'status') {
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).json({ configured: Boolean(ghToken) });
+    return res.status(200).json({ configured: Boolean(token) });
   }
 
-  if (!ghToken) {
-    return res.status(503).json({ error: 'Server GitHub token is not configured.' });
-  }
-
-  if (!ALLOWED_RE.test(subPath)) {
-    return res.status(403).json({ error: 'Endpoint not allowed.' });
-  }
-
-  // Forward only safe query params (exclude Vercel's internal `path` catch-all param)
-  const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(req.query || {})) {
-    if (k === 'path') continue;
-    if (Array.isArray(v)) v.forEach((item) => qs.append(k, String(item)));
-    else if (v != null) qs.set(k, String(v));
-  }
-  const queryStr = qs.toString() ? `?${qs.toString()}` : '';
-
-  const headers = {
-    Accept: req.headers.accept || 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28',
-    Authorization: `Bearer ${ghToken}`,
-    'User-Agent': 'RepoScope',
-  };
-  if (req.headers['if-none-match']) {
-    headers['If-None-Match'] = req.headers['if-none-match'];
-  }
-
-  try {
-    const upstream = await fetch(`https://api.github.com${subPath}${queryStr}`, { headers });
-
-    // Immutable git trees cache on Vercel's Edge CDN for 24h; mutable endpoints for 5m + 1h SWR
-    const isImmutableTree = /\/git\/trees\/[0-9a-f]{40}$/i.test(subPath);
-    if (upstream.ok) {
-      res.setHeader(
-        'Cache-Control',
-        isImmutableTree
-          ? 'public, s-maxage=86400, stale-while-revalidate=604800'
-          : 'public, s-maxage=300, stale-while-revalidate=3600',
-      );
-    }
-
-    for (const h of ['content-type', 'etag', 'x-ratelimit-limit', 'x-ratelimit-remaining', 'x-ratelimit-reset']) {
-      const val = upstream.headers.get(h);
-      if (val) res.setHeader(h, val);
-    }
-
-    res.status(upstream.status);
-    if (upstream.status === 304) return res.end();
-    const buf = Buffer.from(await upstream.arrayBuffer());
-    return res.send(buf);
-  } catch (err) {
-    return res.status(502).json({ error: err?.message || 'GitHub proxy error' });
-  }
+  const query = new URLSearchParams();
+  for (const [k, v] of Object.entries(rest)) query.set(k, String([].concat(v)[0] ?? ''));
+  const out = await proxyGitHub({
+    segments,
+    query,
+    token,
+    accept: req.headers.accept,
+    etag: req.headers['if-none-match'],
+    site: req.headers['sec-fetch-site'],
+    ip: req.headers['x-real-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0].trim(),
+  });
+  for (const [k, v] of Object.entries(out.headers)) res.setHeader(k, v);
+  res.status(out.status);
+  return out.body == null ? res.end() : res.send(out.body);
 }
