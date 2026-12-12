@@ -90,7 +90,7 @@ async function invokeAI(body) {
     }
   }
 
-  if (!supabase) throw new AppError('config', 'AI is not configured yet. Add GEMINI_API_KEY to .env or connect Supabase.');
+  if (!supabase) throw new AppError('config', 'AI is not set up on this site yet.');
   const { data, error } = await supabase.functions.invoke('summarize-repo', { body });
   if (error) {
     let msg = 'The AI is resting. Try again in a bit.';

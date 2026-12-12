@@ -503,7 +503,8 @@ function Overview({ owner, name, repo, branch, tree, repoPaths, languages, readm
   const onReadmeClick = (e) => {
     const a = e.target.closest?.('a[href^="#"]');
     if (!a) return;
-    const id = decodeURIComponent(a.getAttribute('href').slice(1));
+    let id = a.getAttribute('href').slice(1);
+    try { id = decodeURIComponent(id); } catch { /* keep it as written */ }
     const box = readmeBody.current;
     if (!id || !box) return;
     const target = [...box.querySelectorAll('[id]')].find((el) => el.id === id || el.id.toLowerCase() === id.toLowerCase());
@@ -537,8 +538,6 @@ function Overview({ owner, name, repo, branch, tree, repoPaths, languages, readm
     }));
   }, [repoPaths, repo.private, owner, name, branch.commitSha]);
 
-  // Auto-detected key entry files & top-level folders
-  const keyFiles = useMemo(() => KEY_FILE_NAMES.filter((k) => tree.nodes.get(k)?.type === 'file').slice(0, 5), [tree]);
   const topFolders = useMemo(() => {
     const kids = tree.children.get('') || [];
     return kids.filter((k) => k.type === 'dir' && !k.name.startsWith('.')).slice(0, 6);

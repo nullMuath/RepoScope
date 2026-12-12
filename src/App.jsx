@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import AppShell from './components/layout/AppShell';
+import ErrorBoundary from './components/ui/ErrorBoundary';
 import { FullPageSpinner } from './components/ui/Spinner';
 import SiteHeader from './components/layout/SiteHeader';
 import ScrollToTop from './components/layout/ScrollToTop';
@@ -32,38 +33,41 @@ function ExploreRoute() {
 }
 
 export default function App() {
+  const { pathname } = useLocation();
   return (
     <>
       <SiteHeader />
-      <Suspense fallback={<FullPageSpinner />}>
-        <ScrollToTop />
-        <Routes>
-          {/* public */}
-          <Route path="/" element={<Landing />} />
-          <Route path="/welcome" element={<Navigate to="/" replace />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/auth/callback" element={<AuthCallback />} />
+      <ErrorBoundary resetKey={pathname}>
+        <Suspense fallback={<FullPageSpinner />}>
+          <ScrollToTop />
+          <Routes>
+            {/* public */}
+            <Route path="/" element={<Landing />} />
+            <Route path="/welcome" element={<Navigate to="/" replace />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/auth/callback" element={<AuthCallback />} />
 
-          <Route element={<AppShell />}>
-            <Route path="/explore" element={<ExploreRoute />} />
-            <Route path="/compare/*" element={<Compare />} />
-            <Route path="/demo" element={<Demo />} />
-            <Route path="/privacy" element={<Privacy />} />
-            <Route path="/terms" element={<Terms />} />
+            <Route element={<AppShell />}>
+              <Route path="/explore" element={<ExploreRoute />} />
+              <Route path="/compare/*" element={<Compare />} />
+              <Route path="/demo" element={<Demo />} />
+              <Route path="/privacy" element={<Privacy />} />
+              <Route path="/terms" element={<Terms />} />
 
-            {/* signed in only */}
-            <Route element={<ProtectedRoute />}>
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/library" element={<Library />} />
-              <Route path="/profile" element={<Profile />} />
-              <Route path="/repo/:owner/:name" element={<RepoExplorer />} />
+              {/* signed in only */}
+              <Route element={<ProtectedRoute />}>
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/library" element={<Library />} />
+                <Route path="/profile" element={<Profile />} />
+                <Route path="/repo/:owner/:name" element={<RepoExplorer />} />
+              </Route>
+
+              <Route path="/home" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<NotFound />} />
             </Route>
-
-            <Route path="/home" element={<Navigate to="/" replace />} />
-            <Route path="*" element={<NotFound />} />
-          </Route>
-        </Routes>
-      </Suspense>
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
     </>
   );
 }

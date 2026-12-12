@@ -8,7 +8,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import '../styles/landing.css';
 
-const BAND_B = 'time machine ✦ graveyard ✦ ask the repo ✦ bus factor ✦ wrapped ✦ '.repeat(8);
+const BAND_B = 'time machine ✦ star graph ✦ ask the repo ✦ guided tour ✦ compare ✦ '.repeat(8);
 const BAND_A = 'read the repo before you read the code ✦ '.repeat(8);
 
 /** The landing page. Markup here, behaviour in mountLanding. */
@@ -136,11 +136,11 @@ export default function Landing() {
             <h3 className="dtitle">Everything the README forgot to say.</h3>
             <div className="cards">
               <article className="card grain"><span className="stamp">history</span><h3>Time machine</h3><p>Scrub through every commit and watch the repo get built, one file at a time.</p><p className="aside hand">yes, the one above</p></article>
-              <article className="card grain"><span className="stamp">cleanup</span><h3>Graveyard</h3><p>Files nobody imports anymore, with the date they died and what killed them.</p><p className="aside hand">rest in peace, old_Home.jsx</p></article>
+              <article className="card grain"><span className="stamp">cleanup</span><h3>Graveyard</h3><p>Files that got deleted along the way, with the date they died and the commit that killed them.</p><p className="aside hand">rest in peace, old_Home.jsx</p></article>
               <article className="card grain"><span className="stamp">AI</span><h3>Ask the repo</h3><p>"Where is login handled?" The answer is a path through the graph, file by file.</p><p className="aside hand">no digging required</p></article>
               <article className="card grain"><span className="stamp">onboarding</span><h3>Guided tour</h3><p>A reading order for new teammates: the entry point first, then what it leans on.</p><p className="aside hand">like a museum, but for code</p></article>
-              <article className="card grain"><span className="stamp">people</span><h3>Bus factor</h3><p>See which files only one person has ever touched, and what breaks if they leave.</p><p className="aside hand">it's always one person</p></article>
-              <article className="card grain"><span className="stamp">share</span><h3>Repo Wrapped</h3><p>Your repo's year in eight cards: busiest day, most-rewritten file, 3 AM commits.</p><p className="aside hand">yes, we saw the 3 AM ones</p></article>
+              <article className="card grain"><span className="stamp">versus</span><h3>Compare</h3><p>Put two repos head to head: a scoreboard, a verdict, and which one to pick when.</p><p className="aside hand">settle it here, not in the group chat</p></article>
+              <article className="card grain"><span className="stamp">saved</span><h3>Library</h3><p>Every repo you open and every matchup you run is kept, so you can pick up where you left off.</p><p className="aside hand">it saves itself</p></article>
             </div>
           </div>
         </section>
@@ -148,14 +148,14 @@ export default function Landing() {
         <section className="sec" id="health">
           <div className="side"><h2 className="v">Findings</h2></div>
           <div className="body">
-            <h3 className="dtitle">What it tells you.</h3>
-            <p className="dsub">Sample findings from the demo repo, sorted by severity.</p>
+            <h3 className="dtitle">What you'll spot.</h3>
+            <p className="dsub">From the made-up repo above, sorted by severity.</p>
             <div className="scroll"><table>
               <thead><tr><th>Status</th><th>File</th><th>Finding</th><th>Last change</th></tr></thead>
               <tbody>
                 <tr><td className="risk">■ Risk</td><td>passwords.txt</td><td>Plain-text passwords in the repo</td><td>6 days</td></tr>
                 <tr><td className="risk">■ Risk</td><td>.env</td><td>Database keys committed to GitHub</td><td>31 days</td></tr>
-                <tr><td className="warn">▲ Bus factor</td><td>api.js</td><td>Only one person has ever edited it</td><td>12 days</td></tr>
+                <tr><td className="warn">▲ Hub</td><td>api.js</td><td>Half the app imports it. Change it carefully</td><td>12 days</td></tr>
                 <tr><td className="dead">✕ Dead</td><td>final_FINAL_v2.js</td><td>Nobody imports it</td><td>22 days</td></tr>
                 <tr><td className="dead">✕ Dead</td><td>old_Home.jsx</td><td>Replaced by Home.jsx, never deleted</td><td>38 days</td></tr>
                 <tr><td className="okc">● Fine</td><td>Button.jsx</td><td>Used by 2 files, stable</td><td>3 days</td></tr>

@@ -382,6 +382,12 @@ function isoDateDaysAgo(days) {
   return d.toISOString().slice(0, 10);
 }
 
+/** New repos with bought stars are often malware bait: thousands of stars but no forks, or a "cracked" download. */
+function looksFake(r) {
+  if (r.stargazers_count >= 300 && r.forks_count < r.stargazers_count / 200) return true;
+  return [r.name, ...(r.topics || [])].some((t) => /\b(crack(ed)?|patched|keygen|cheats?|aimbot|activator|free-download)\b/i.test(t));
+}
+
 /**
  * Search popular & trending GitHub repositories by timeframe, category/language, sort, and query.
  * Cached in both memory and sessionStorage (10 min) to keep Explore fast and rate-limit friendly.
@@ -419,7 +425,7 @@ export async function searchTrendingRepos({
 
   const q = parts.length > 1 ? parts.join(' ') : 'is:public stars:>10000';
   const apiSort = sort === 'forks' ? 'forks' : 'stars';
-  const cacheKey = `explore:v1:${timeframe}:${filter}:${sort}:${cleanQ.toLowerCase()}`;
+  const cacheKey = `explore:v2:${timeframe}:${filter}:${sort}:${cleanQ.toLowerCase()}`;
 
   // Check sessionStorage cache first (survives page navigations without extra API hits)
   try {
@@ -442,7 +448,7 @@ export async function searchTrendingRepos({
   );
 
   const now = Date.now();
-  const items = (data?.items || []).map((r) => {
+  const items = (data?.items || []).filter((r) => !looksFake(r)).map((r) => {
     const ageDays = Math.max(0.5, (now - new Date(r.created_at).getTime()) / 86400000);
     const starsPerDay = r.stargazers_count / ageDays;
     return {

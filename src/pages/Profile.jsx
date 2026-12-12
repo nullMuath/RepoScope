@@ -9,6 +9,7 @@ import {
   clearSavedRepos,
   getAccountStats,
   listAiUsage,
+  listComparisonRows,
   listSavedRepos,
   updateProfile,
   uploadAvatar,
@@ -159,7 +160,7 @@ export default function Profile() {
   const ghErr = form.github_login.trim() && !GH_USER_RE.test(form.github_login.trim())
     ? 'Invalid GitHub username.'
     : '';
-  const avatarUrlErr = form.avatar_url.trim() && !form.avatar_url.startsWith('data:image/') && !isValidUrl(form.avatar_url.trim())
+  const avatarUrlErr = form.avatar_url.trim() && !form.avatar_url.startsWith('data:image/') && !(isValidUrl(form.avatar_url.trim()) && form.avatar_url.trim().startsWith('https://'))
     ? 'Enter a valid image URL (https://…).'
     : '';
   const hasProfileErrors = Boolean(nameErr || bioErr || websiteErr || ghErr || avatarUrlErr);
@@ -339,9 +340,10 @@ export default function Profile() {
     setExportBusy(true);
     setExportMsg('');
     try {
-      const [savedRepos, aiUsage] = await Promise.all([
+      const [savedRepos, aiUsage, comparisons] = await Promise.all([
         listSavedRepos().catch(() => []),
         listAiUsage(500).catch(() => []),
+        listComparisonRows(500).catch(() => []),
       ]);
       const payload = {
         exported_at: new Date().toISOString(),
@@ -354,6 +356,7 @@ export default function Profile() {
         },
         profile: profile || null,
         saved_repos: savedRepos,
+        comparisons,
         ai_usage: aiUsage,
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -641,7 +644,7 @@ export default function Profile() {
                       <span className="mono">Location</span>
                       <input
                         className="field"
-                        placeholder="Jeddah, SA"
+                        placeholder="City, country"
                         maxLength={80}
                         value={form.location}
                         onChange={(e) => { setForm({ ...form, location: e.target.value }); setProfileStatus(''); }}
@@ -652,7 +655,7 @@ export default function Profile() {
                       <span className="mono">Company / University</span>
                       <input
                         className="field"
-                        placeholder="King Abdulaziz University"
+                        placeholder="Where you work or study"
                         maxLength={80}
                         value={form.company}
                         onChange={(e) => { setForm({ ...form, company: e.target.value }); setProfileStatus(''); }}
@@ -825,7 +828,7 @@ export default function Profile() {
                   </div>
                 </div>
                 <p className="muted pf-desc">
-                  Connect GitHub to unlock 5,000 req/hr GitHub API limits and see your own repositories on the Workspace.
+                  Connect GitHub to unlock 5,000 req/hr GitHub API limits and see your own repositories in Explore.
                 </p>
 
                 {linkErr && <p className="flag r" role="alert">{linkErr}</p>}
@@ -1049,7 +1052,7 @@ export default function Profile() {
                     <h2>AI activity &amp; engine</h2>
                   </div>
                   <span className={`pf-pill mono ${localAi.configured ? 'ok' : ''}`}>
-                    {localAi.configured ? `Local Gemini · ${localAi.model}` : 'Cloud Edge Function'}
+                    {localAi.configured ? `Local Gemini · ${localAi.model}` : 'Gemini'}
                   </span>
                 </div>
                 <div className="pf-bar-track" role="progressbar" aria-valuenow={stats?.aiToday ?? 0} aria-valuemin={0} aria-valuemax={DAILY_AI_LIMIT}>
@@ -1089,7 +1092,7 @@ export default function Profile() {
                 )}
                 <div className="form-row wrap pf-field-top">
                   <Link className="btn sm" to="/library">View saved library ({stats ? num(stats.savedCount) : 0})</Link>
-                  <Link className="btn sm" to="/dashboard">Back to Workspace</Link>
+                  <Link className="btn sm" to="/dashboard">Back to Explore</Link>
                 </div>
               </section>
             </div>
@@ -1106,7 +1109,7 @@ export default function Profile() {
                   </div>
                 </div>
                 <p className="muted pf-desc">
-                  Download a portable JSON copy of your profile, saved repositories, favorites, and AI usage history.
+                  Download a portable JSON copy of your profile, saved repositories, favorites, comparisons, and AI usage history.
                 </p>
                 <div className="form-row wrap">
                   <button type="button" className="btn" disabled={exportBusy} onClick={handleExport}>
@@ -1166,7 +1169,7 @@ export default function Profile() {
                 <ul className="pf-danger-list muted">
                   <li>Your profile details, avatar, and authentication credentials</li>
                   <li>All saved repositories and favorites in your library</li>
-                  <li>Your AI request history</li>
+                  <li>Your saved comparisons and AI request history</li>
                 </ul>
                 <p className="mono muted pf-desc">
                   If you signed in with GitHub, you can also revoke OAuth access in GitHub Settings → Applications.

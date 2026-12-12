@@ -3,6 +3,7 @@ import { getFileText, githubUrl, MAX_PREVIEW_BYTES, rawUrl } from '../../service
 import { friendly } from '../../services/errors';
 import { bytes, num } from '../../lib/format';
 import { highlightCode, isImagePath, isMarkdownPath, isSvgPath } from '../../lib/highlight';
+import { loadPreferences } from '../../lib/preferences';
 import { renderMarkdown } from '../../lib/markdown';
 import { Spinner } from '../ui/Spinner';
 import EmptyState from '../ui/EmptyState';
@@ -21,7 +22,7 @@ export default function FileViewer({
 }) {
   const [state, setState] = useState({ status: 'loading' });
   const [copied, setCopied] = useState(false);
-  const [wrap, setWrap] = useState(false);
+  const [wrap, setWrap] = useState(() => loadPreferences().codeWrap);
   const [viewMode, setViewMode] = useState('preview'); // 'preview' | 'code' for .md and .svg
   const [activeLine, setActiveLine] = useState(null);
   const [hl, setHl] = useState(highlight);
@@ -209,7 +210,8 @@ export default function FileViewer({
             onClick={(e) => {
               const a = e.target.closest?.('a[href^="#"]');
               if (!a) return;
-              const id = decodeURIComponent(a.getAttribute('href').slice(1));
+              let id = a.getAttribute('href').slice(1);
+              try { id = decodeURIComponent(id); } catch { /* keep it as written */ }
               const target = [...e.currentTarget.querySelectorAll('[id]')].find((el) => el.id === id || el.id.toLowerCase() === id.toLowerCase());
               if (target) {
                 e.preventDefault();

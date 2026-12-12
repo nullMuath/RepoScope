@@ -41,20 +41,21 @@ const LANG_DOT = {
 
 const TILE_TONES = ['tone-violet', 'tone-sky', 'tone-mint', 'tone-amber'];
 
-/** Fallback showcase if anonymous GitHub Search rate limit (10/min) is temporarily hit. */
+/** Shown when GitHub's search limit is hit. No numbers here: we only show counts GitHub just gave us. */
 const FALLBACK_REPOS = [
-  { id: 1, owner: 'deepseek-ai', name: 'DeepSeek-R1', description: 'Open-weight reasoning model pushing the frontier of open AI.', language: 'Python', stars: 89000, forks: 11500, topics: ['ai', 'llm', 'reasoning'], ownerAvatar: 'https://avatars.githubusercontent.com/u/148330874?v=4', pushedAt: new Date().toISOString(), starsPerDay: 240, ageDays: 300 },
-  { id: 2, owner: 'ollama', name: 'ollama', description: 'Get up and running with Llama, DeepSeek, Gemma, and other large language models locally.', language: 'Go', stars: 142000, forks: 11900, topics: ['llm', 'local-ai', 'go'], ownerAvatar: 'https://avatars.githubusercontent.com/u/151674099?v=4', pushedAt: new Date().toISOString(), starsPerDay: 190, ageDays: 600 },
-  { id: 3, owner: 'shadcn-ui', name: 'ui', description: 'A set of beautifully-designed, accessible components and a code distribution platform.', language: 'TypeScript', stars: 92000, forks: 6400, topics: ['react', 'tailwind', 'ui'], ownerAvatar: 'https://avatars.githubusercontent.com/u/139895814?v=4', pushedAt: new Date().toISOString(), starsPerDay: 110, ageDays: 700 },
-  { id: 4, owner: 'vitejs', name: 'vite', description: 'Next generation frontend tooling. It’s fast!', language: 'TypeScript', stars: 75000, forks: 7100, topics: ['build-tool', 'esm', 'hmr'], ownerAvatar: 'https://avatars.githubusercontent.com/u/65625612?v=4', pushedAt: new Date().toISOString(), starsPerDay: 45, ageDays: 1500 },
-  { id: 5, owner: 'vercel', name: 'next.js', description: 'The React Framework for the Web.', language: 'JavaScript', stars: 132000, forks: 28500, topics: ['react', 'nextjs', 'fullstack'], ownerAvatar: 'https://avatars.githubusercontent.com/u/14985020?v=4', pushedAt: new Date().toISOString(), starsPerDay: 40, ageDays: 3000 },
-  { id: 6, owner: 'pmndrs', name: 'zustand', description: 'Bear necessities for state management in React — try it live in our Demo.', language: 'TypeScript', stars: 59000, forks: 2100, topics: ['react', 'state', 'typescript'], ownerAvatar: 'https://avatars.githubusercontent.com/u/45790596?v=4', pushedAt: new Date().toISOString(), starsPerDay: 30, ageDays: 1900 },
-  { id: 7, owner: 'tailwindlabs', name: 'tailwindcss', description: 'A utility-first CSS framework for rapid UI development.', language: 'TypeScript', stars: 89000, forks: 4600, topics: ['css', 'design-system'], ownerAvatar: 'https://avatars.githubusercontent.com/u/67109815?v=4', pushedAt: new Date().toISOString(), starsPerDay: 35, ageDays: 2500 },
-  { id: 8, owner: 'honojs', name: 'hono', description: 'Web framework built on Web Standards for Cloudflare Workers, Deno, Bun, and Node.', language: 'TypeScript', stars: 25000, forks: 820, topics: ['edge', 'web', 'typescript'], ownerAvatar: 'https://avatars.githubusercontent.com/u/98495527?v=4', pushedAt: new Date().toISOString(), starsPerDay: 25, ageDays: 900 },
-  { id: 9, owner: 'astral-sh', name: 'uv', description: 'An extremely fast Python package and project manager, written in Rust.', language: 'Rust', stars: 56000, forks: 1600, topics: ['python', 'rust', 'packaging'], ownerAvatar: 'https://avatars.githubusercontent.com/u/115962839?v=4', pushedAt: new Date().toISOString(), starsPerDay: 140, ageDays: 400 },
+  { id: 1, owner: 'deepseek-ai', name: 'DeepSeek-R1', description: 'Open-weight reasoning model pushing the frontier of open AI.', language: 'Python', topics: ['ai', 'llm', 'reasoning'], ownerAvatar: 'https://avatars.githubusercontent.com/u/148330874?v=4' },
+  { id: 2, owner: 'ollama', name: 'ollama', description: 'Get up and running with Llama, DeepSeek, Gemma, and other large language models locally.', language: 'Go', topics: ['llm', 'local-ai', 'go'], ownerAvatar: 'https://avatars.githubusercontent.com/u/151674099?v=4' },
+  { id: 3, owner: 'shadcn-ui', name: 'ui', description: 'A set of beautifully-designed, accessible components and a code distribution platform.', language: 'TypeScript', topics: ['react', 'tailwind', 'ui'], ownerAvatar: 'https://avatars.githubusercontent.com/u/139895814?v=4' },
+  { id: 4, owner: 'vitejs', name: 'vite', description: 'Next generation frontend tooling. It’s fast!', language: 'TypeScript', topics: ['build-tool', 'esm', 'hmr'], ownerAvatar: 'https://avatars.githubusercontent.com/u/65625612?v=4' },
+  { id: 5, owner: 'vercel', name: 'next.js', description: 'The React Framework for the Web.', language: 'JavaScript', topics: ['react', 'nextjs', 'fullstack'], ownerAvatar: 'https://avatars.githubusercontent.com/u/14985020?v=4' },
+  { id: 6, owner: 'pmndrs', name: 'zustand', description: 'Bear necessities for state management in React — try it live in our Demo.', language: 'TypeScript', topics: ['react', 'state', 'typescript'], ownerAvatar: 'https://avatars.githubusercontent.com/u/45790596?v=4' },
+  { id: 7, owner: 'tailwindlabs', name: 'tailwindcss', description: 'A utility-first CSS framework for rapid UI development.', language: 'TypeScript', topics: ['css', 'design-system'], ownerAvatar: 'https://avatars.githubusercontent.com/u/67109815?v=4' },
+  { id: 8, owner: 'honojs', name: 'hono', description: 'Web framework built on Web Standards for Cloudflare Workers, Deno, Bun, and Node.', language: 'TypeScript', topics: ['edge', 'web', 'typescript'], ownerAvatar: 'https://avatars.githubusercontent.com/u/98495527?v=4' },
+  { id: 9, owner: 'astral-sh', name: 'uv', description: 'An extremely fast Python package and project manager, written in Rust.', language: 'Rust', topics: ['python', 'rust', 'packaging'], ownerAvatar: 'https://avatars.githubusercontent.com/u/115962839?v=4' },
 ];
 
 function velocityLabel(repo, timeframe) {
+  if (repo.stars == null) return 'popular pick';
   if ((timeframe === '24h' || timeframe === 'week') && repo.starsPerDay >= 10) {
     return `+${num(Math.round(repo.starsPerDay))} ★/day`;
   }
@@ -101,7 +102,7 @@ function GitHubIcon() {
 }
 
 /**
- * Unified Home / Explore Hub:
+ * Explore, the same page for everyone:
  * - Signed in: greeting + quick repo scan + stats + Recents & Your GitHub Repos + Live Trending Bento Mosaic.
  * - Signed out: Explore hero + Live Trending Bento Mosaic.
  */
@@ -130,7 +131,7 @@ export default function Explore() {
   const [myRepos, setMyRepos] = useState([]);
   const [showAllMine, setShowAllMine] = useState(false);
 
-  useDocumentTitle(user ? 'Home' : 'Explore');
+  useDocumentTitle('Explore');
 
   useEffect(() => {
     if (!user) {
@@ -207,7 +208,7 @@ export default function Explore() {
         <section className="ws-hero">
           <div className="ws-hero-main">
             <p className="mono muted">
-              Home {githubLogin ? `· @${githubLogin}` : ''}
+              Explore {githubLogin ? `· @${githubLogin}` : ''}
             </p>
             <h1 className="page-title">
               Hey, {displayName.split(' ')[0]}<span className="out">.</span>
@@ -330,7 +331,6 @@ export default function Explore() {
                   <Link className="myrepo-name mono" to={`/repo/${r.full_name}?view=graph`}>
                     {r.name}
                   </Link>
-                  {r.private && <span className="mono myrepo-priv">private</span>}
                 </div>
                 <p className="muted">{r.description || 'No description yet.'}</p>
                 <div className="myrepo-foot mono">
@@ -522,8 +522,8 @@ export default function Explore() {
                             {r.language}
                           </span>
                         )}
-                        <span>★ {num(r.stars)}</span>
-                        <span>⑂ {num(r.forks)}</span>
+                        {r.stars != null && <span>★ {num(r.stars)}</span>}
+                        {r.forks != null && <span>⑂ {num(r.forks)}</span>}
                         {isWide && r.pushedAt && <span className="muted">{ago(r.pushedAt)}</span>}
                       </div>
 
