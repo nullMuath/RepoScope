@@ -13,7 +13,7 @@ export default function GuidedTour({ tour, index, onJump, onClose, onAskFile, on
     <aside className="tour-bar" aria-label="Guided tour">
       <div className="tour-top">
         <div className="tour-meta">
-          <span className="tour-badge mono">TOUR · {index + 1} / {total}</span>
+          <span className="tour-badge mono">{tour.demoPreview ? 'DEMO TOUR' : 'TOUR'} · {index + 1} / {total}</span>
           {stop.role && <span className="tour-role mono">{stop.role}</span>}
           <strong className="tour-title">{stop.title}</strong>
           <code className="tour-path">{stop.path}</code>

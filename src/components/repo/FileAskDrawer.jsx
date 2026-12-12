@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../hooks/useAuth';
-import { askAboutFile, demoAskAboutFile, getLocalAiStatus } from '../../services/ai';
+import { useLiveAi } from '../../hooks/useLiveAi';
+import { askAboutFile, askRepoFlow, demoAskAboutFile } from '../../services/ai';
 import { friendly } from '../../services/errors';
 import { parseRef } from '../../lib/refs';
 import { findAnswer, findInRepo, isFindQuestion } from '../../lib/repoSearch';
-import { appendRepoChat, clearRepoChat, useRepoChat } from '../../lib/repoChat';
+import { appendRepoChat, chatThread, clearRepoChat, useRepoChat } from '../../lib/repoChat';
 import { Spinner } from '../ui/Spinner';
+import { AnswerTag, DemoNotice } from './AnswerTag';
 
 const QUOTE_PROMPTS = ['Explain this', 'Why is it written this way?', 'Any bugs here?'];
 
@@ -69,20 +70,15 @@ function RichAnswer({ text, onNavigate }) {
  * Shares history with Graph view's Ask & Traces chat so all repo, file, and line-selection Q&A live together.
  */
 export default function FileAskDrawer({ open, onClose, owner, name, commitSha, path, content, repoPaths, repo, branch, tree, quote, onClearQuote, demo, onNavigate }) {
-  const { user } = useAuth();
-  const messages = useRepoChat(owner, name, commitSha);
+  const liveAi = useLiveAi();
+  const thread = chatThread(commitSha, liveAi);
+  const messages = useRepoChat(owner, name, thread);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
-  const [localAi, setLocalAi] = useState(false);
   const listRef = useRef(null);
 
-  useEffect(() => {
-    getLocalAiStatus().then((s) => setLocalAi(s.configured)).catch(() => setLocalAi(false));
-  }, []);
-
-  const useLiveAi = Boolean(localAi || (user && !demo));
-  const canUse = Boolean(demo || user || localAi);
+  const canUse = Boolean(demo || liveAi);
 
   useEffect(() => {
     setErr(null);
@@ -102,7 +98,7 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
     const sel = quote ? { start: quote.start, end: quote.end, text: quote.text } : null;
     const priorHistory = messages.slice(-8).map((m) => ({ role: m.role, text: m.text }));
 
-    appendRepoChat(owner, name, commitSha, {
+    appendRepoChat(owner, name, thread, {
       role: 'user',
       text: q,
       scope: 'file',
@@ -112,17 +108,25 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
     setInput('');
     setBusy(true);
     try {
-      // "where can I find…" questions search the whole repo (no AI call) and answer with jump links
+      // "where can I find…" questions search the whole repo and answer with jump links; signed in, AI explains the matches
       if (!sel && tree && repo && branch && isFindQuestion(q)) {
         const found = await findInRepo({ question: q, owner, name, repo, branch, tree });
-        appendRepoChat(owner, name, commitSha, {
-          role: 'assistant',
-          text: findAnswer(q, found),
-          scope: 'repo',
-        });
-        return;
+        let text = findAnswer(q, found);
+        let mode = liveAi ? 'local' : 'demo';
+        if (liveAi && found.hits.length) {
+          const byPath = new Map();
+          found.hits.forEach((h) => byPath.set(h.path, [...(byPath.get(h.path) || []), h.text]));
+          const candidates = [...byPath].map(([p, snippets]) => ({ path: p, snippets, imports: [] }));
+          const ai = await askRepoFlow({ owner, name, commitSha, question: q, candidates }).catch(() => null);
+          if (ai?.intro) { text = `${ai.intro}\n\n${text}`; mode = 'ai'; }
+        }
+        // signed in with no keyword match: let the AI answer below instead of giving up
+        if (!liveAi || found.hits.length) {
+          appendRepoChat(owner, name, thread, { role: 'assistant', text, scope: 'repo', mode });
+          return;
+        }
       }
-      const res = !useLiveAi
+      const res = !liveAi
         ? await demoAskAboutFile({ path, content, question: q, repoPaths, selection: sel })
         : await askAboutFile({
             owner,
@@ -135,9 +139,10 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
             history: priorHistory,
             selection: sel,
           });
-      appendRepoChat(owner, name, commitSha, {
+      appendRepoChat(owner, name, thread, {
         role: 'assistant',
         text: res.answer,
+        mode: liveAi ? 'ai' : 'demo',
         scope: 'file',
         path,
         selection: sel ? { start: sel.start, end: sel.end } : null,
@@ -163,7 +168,7 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
             <button
               type="button"
               className="sg-clear-link mono"
-              onClick={() => clearRepoChat(owner, name, commitSha)}
+              onClick={() => clearRepoChat(owner, name, thread)}
               title="Clear repo chat history"
             >
               clear
@@ -172,6 +177,8 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
           <button className="btn sm" onClick={onClose} aria-label="Close AI panel">✕</button>
         </div>
       </div>
+
+      {demo && !liveAi && <DemoNotice owner={owner} name={name} />}
 
       <div className="ask-body" ref={listRef}>
         {messages.length === 0 && quote && canUse && (
@@ -207,6 +214,7 @@ export default function FileAskDrawer({ open, onClose, owner, name, commitSha, p
           <div key={m.id} className={`ask-msg ${m.role}`}>
             <div className="ask-msg-meta mono">
               <span className="ask-who">{m.role === 'user' ? 'You' : 'RepoScope'}</span>
+              <AnswerTag message={m} />
               {m.path && (
                 <button
                   type="button"

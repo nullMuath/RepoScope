@@ -3,7 +3,6 @@ import {
   demoGenerateTour,
   demoSummarizeRepo,
   generateTour,
-  isLocalAiConfigured,
   parseSummary,
   summarizeRepo,
 } from '../services/ai';
@@ -28,9 +27,12 @@ async function fetchManifests({ owner, name, repo, branch, tree }) {
   return manifests;
 }
 
+// Guests get demo results, signed-in users get AI: separate cache slots so one never shows up as the other.
+const kindFor = (kind, live) => (live ? kind : `demo-${kind}`);
+
 /** Synchronously return a cached whole-repo summary if available. */
-export function getCachedRepoBrief(owner, name, commitSha) {
-  const hit = readAiCache('summary', owner, name, commitSha);
+export function getCachedRepoBrief(owner, name, commitSha, live) {
+  const hit = readAiCache(kindFor('summary', live), owner, name, commitSha);
   if (!hit) return null;
   return { ...hit, cached: true, parsed: parseSummary(hit.summary) };
 }
@@ -40,34 +42,33 @@ export function getCachedRepoBrief(owner, name, commitSha) {
  * switching tabs, or reopening a repo from Library makes zero AI requests.
  * Resolves to { parsed, cached, demoPreview }.
  */
-export async function loadRepoBrief({ owner, name, repo, branch, tree, languages, readme, demo }) {
+export async function loadRepoBrief({ owner, name, repo, branch, tree, languages, readme, live }) {
   const commitSha = branch?.commitSha;
-  const cachedHit = getCachedRepoBrief(owner, name, commitSha);
+  const cachedHit = getCachedRepoBrief(owner, name, commitSha, live);
   if (cachedHit) return cachedHit;
 
-  const key = aiCacheKey('summary', owner, name, commitSha);
+  const key = aiCacheKey(kindFor('summary', live), owner, name, commitSha);
   return dedupeAi(key, async () => {
-    const again = getCachedRepoBrief(owner, name, commitSha);
+    const again = getCachedRepoBrief(owner, name, commitSha, live);
     if (again) return again;
 
     const paths = allFilePaths(tree);
-    const localAi = demo ? await isLocalAiConfigured() : false;
-    if (demo && !localAi) {
+    if (!live) {
       const res = await demoSummarizeRepo({ repo, languages, paths });
-      writeAiCache('summary', owner, name, commitSha, res);
+      writeAiCache(kindFor('summary', live), owner, name, commitSha, res);
       return { ...res, parsed: parseSummary(res.summary) };
     }
     const manifests = await fetchManifests({ owner, name, repo, branch, tree });
     const context = buildSummaryContext({ repo, languages, readme, paths, manifests });
     const res = await summarizeRepo({ owner, name, commitSha, context });
-    writeAiCache('summary', owner, name, commitSha, res);
+    writeAiCache(kindFor('summary', live), owner, name, commitSha, res);
     return { ...res, parsed: parseSummary(res.summary) };
   });
 }
 
 /** Synchronously return a cached guided tour if available. */
-export function getCachedRepoTour(owner, name, commitSha) {
-  const hit = readAiCache('tour', owner, name, commitSha);
+export function getCachedRepoTour(owner, name, commitSha, live) {
+  const hit = readAiCache(kindFor('tour', live), owner, name, commitSha);
   if (!hit?.stops?.length) return null;
   return { ...hit, cached: true };
 }
@@ -77,26 +78,26 @@ export function getCachedRepoTour(owner, name, commitSha) {
  * Cached in memory + localStorage + deduplicated in-flight so rebuilding never
  * re-requests Gemini on reload or reopen.
  */
-export async function loadRepoTour({ owner, name, repo, branch, tree, languages, readme, demo, localAi }) {
+export async function loadRepoTour({ owner, name, repo, branch, tree, languages, readme, live }) {
   const commitSha = branch?.commitSha;
-  const cachedHit = getCachedRepoTour(owner, name, commitSha);
+  const cachedHit = getCachedRepoTour(owner, name, commitSha, live);
   if (cachedHit) return cachedHit;
 
-  const key = aiCacheKey('tour', owner, name, commitSha);
+  const key = aiCacheKey(kindFor('tour', live), owner, name, commitSha);
   return dedupeAi(key, async () => {
-    const again = getCachedRepoTour(owner, name, commitSha);
+    const again = getCachedRepoTour(owner, name, commitSha, live);
     if (again) return again;
 
     const paths = allFilePaths(tree);
-    if (demo && !localAi) {
+    if (!live) {
       const res = await demoGenerateTour({ repo, paths });
-      writeAiCache('tour', owner, name, commitSha, res);
+      writeAiCache(kindFor('tour', live), owner, name, commitSha, res);
       return res;
     }
     const manifests = await fetchManifests({ owner, name, repo, branch, tree });
     const context = buildSummaryContext({ repo, languages, readme, paths, manifests });
     const res = await generateTour({ owner, name, commitSha, context });
-    writeAiCache('tour', owner, name, commitSha, res);
+    writeAiCache(kindFor('tour', live), owner, name, commitSha, res);
     return res;
   });
 }

@@ -5,13 +5,14 @@ import { analyzeRepoGraph } from '../../lib/analyzer';
 import { getExt } from '../../lib/highlight';
 import { ago, num } from '../../lib/format';
 import { getFileText } from '../../services/github';
-import { askAboutFile, askRepoFlow, demoAskAboutFile, getLocalAiStatus } from '../../services/ai';
+import { askAboutFile, askRepoFlow, demoAskAboutFile } from '../../services/ai';
 import { localFlow, rankFiles } from '../../lib/flow';
 import { friendly } from '../../services/errors';
-import { useAuth } from '../../hooks/useAuth';
+import { useLiveAi } from '../../hooks/useLiveAi';
 import { parseRef } from '../../lib/refs';
-import { appendRepoChat, clearRepoChat, useRepoChat } from '../../lib/repoChat';
+import { appendRepoChat, chatThread, clearRepoChat, useRepoChat } from '../../lib/repoChat';
 import { Spinner } from '../ui/Spinner';
+import { AnswerTag, DemoNotice } from './AnswerTag';
 import EmptyState from '../ui/EmptyState';
 
 const LANG_COLORS = {
@@ -223,7 +224,7 @@ export default function StarGraph({
   tour: tourProp, tourIndex: tourIndexProp, onTourJump: onTourJumpProp, onTourClose: onTourCloseProp,
   onOpenFile, onStartTour, tourLoading, canUseAI,
 }) {
-  const { user } = useAuth();
+  const liveAi = useLiveAi();
   const svgRef = useRef(null);
   const zoomRef = useRef(null);
   const simRef = useRef(null);
@@ -253,7 +254,8 @@ export default function StarGraph({
   const [hovered, setHovered] = useState(null);
 
   // Unified repo chat (shared across Graph repo traces, Graph file Q&A, and Code view drawer)
-  const chatMessages = useRepoChat(owner, name, branch?.commitSha);
+  const thread = chatThread(branch?.commitSha, liveAi);
+  const chatMessages = useRepoChat(owner, name, thread);
   const [fileText, setFileText] = useState('');
   const [aiBrief, setAiBrief] = useState('');
   const [busyByPath, setBusyByPath] = useState({});
@@ -287,12 +289,7 @@ export default function StarGraph({
   }, [chatMessages, flowBusy, busyByPath, repoTab, sideTab]);
 
   // One-paragraph AI summary per file: hot files preload, niche files load when clicked.
-  const [localAi, setLocalAi] = useState(false);
-  useEffect(() => {
-    getLocalAiStatus().then((s) => setLocalAi(s.configured)).catch(() => setLocalAi(false));
-  }, []);
-  const useLiveAi = Boolean(localAi || (user && !demo));
-  const aiOn = Boolean(demo || user || localAi);
+  const aiOn = Boolean(demo || liveAi);
   const [briefs, setBriefs] = useState({}); // path -> { status: 'loading' | 'ready' | 'error', text, hot }
   const briefReq = useRef(new Set());
 
@@ -399,15 +396,15 @@ export default function StarGraph({
       const tn = tree.nodes.get(node.path);
       const res = await getFileText(owner, name, branch.commitSha, node.path, { size: tn?.size, isPrivate: repo.private }).catch(() => null);
       const content = res?.text || '';
-      const out = !useLiveAi
+      const out = !liveAi
         ? await demoAskAboutFile({ path: node.path, content, question: BRIEF_QUESTION, repoPaths })
         : await askAboutFile({ owner, name, commitSha: branch.commitSha, path: node.path, content, question: BRIEF_QUESTION, repoPaths, history: [] });
-      const text = String(out.answer || '').replace(/\n+\s*[_*]*\(?Demo preview[\s\S]*$/i, '').trim();
+      const text = String(out.answer || '').trim();
       setBriefs((b) => ({ ...b, [node.path]: { status: 'ready', text, hot } }));
     } catch {
       setBriefs((b) => ({ ...b, [node.path]: { status: 'error', hot } }));
     }
-  }, [aiOn, useLiveAi, owner, name, branch.commitSha, repo.private, tree, repoPaths]);
+  }, [aiOn, liveAi, owner, name, branch.commitSha, repo.private, tree, repoPaths]);
 
   // new repo / commit: forget cached summaries
   useEffect(() => {
@@ -415,22 +412,22 @@ export default function StarGraph({
     setBriefs({});
     setBusyByPath({});
     setErrByPath({});
-  }, [owner, name, branch.commitSha]);
+  }, [owner, name, branch.commitSha, liveAi]);
 
   // preload the hot files one by one (quietly, so it never fights a click)
   useEffect(() => {
     if (status !== 'ready' || !aiOn) return undefined;
-    const hot = topHubs.slice(0, demo ? HOT_PRELOAD.demo : HOT_PRELOAD.live);
+    const hot = topHubs.slice(0, liveAi ? HOT_PRELOAD.live : HOT_PRELOAD.demo);
     let cancelled = false;
     (async () => {
       for (const node of hot) {
         if (cancelled) return;
         await ensureBrief(node, true);
-        await new Promise((r) => setTimeout(r, demo ? 500 : 1500));
+        await new Promise((r) => setTimeout(r, liveAi ? 1500 : 500));
       }
     })();
     return () => { cancelled = true; };
-  }, [status, aiOn, demo, topHubs, ensureBrief]);
+  }, [status, aiOn, liveAi, topHubs, ensureBrief]);
 
   // clicking any star summarizes it right away (no-op if it was already preloaded)
   useEffect(() => { if (selectedNode) ensureBrief(selectedNode, false); }, [selectedNode, ensureBrief]);
@@ -463,10 +460,6 @@ export default function StarGraph({
       });
     return () => ac.abort();
   }, [selectedNode, owner, name, branch.commitSha, repo.private, tree]);
-
-  useEffect(() => {
-    if (chatScrollRef.current) chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
-  }, [aiMessages, aiBusy]);
 
   const colorOf = useCallback((d) => {
     if (colorBy === 'folder') return folderColors.get(d.folder) || '#c084fc';
@@ -590,11 +583,11 @@ export default function StarGraph({
     setFlowIdx(0);
     setSelectedId(null);
     setActiveFlowId(item.id);
-    setFlow({ kind: 'flow', question: item.question || item.text, intro: item.text || item.intro, stops: item.stops });
+    setFlow({ kind: 'flow', question: item.question || item.text, intro: item.text || item.intro, stops: item.stops, demoPreview: item.mode === 'demo' });
   }
 
   function handleClearChat() {
-    clearRepoChat(owner, name, branch?.commitSha);
+    clearRepoChat(owner, name, thread);
     setErrByPath({});
     setFlowErr('');
     if (flow) {
@@ -611,7 +604,7 @@ export default function StarGraph({
 
     // Reuse an identical trace already in chat for this repo/commit
     const existing = chatMessages.find(
-      (m) => m.role === 'assistant' && m.stops?.length && m.question?.toLowerCase() === q.toLowerCase(),
+      (m) => m.role === 'assistant' && m.stops?.length && m.mode !== 'local' && m.question?.toLowerCase() === q.toLowerCase(),
     );
     if (existing) {
       setRepoTab('ask');
@@ -621,7 +614,7 @@ export default function StarGraph({
       return;
     }
 
-    appendRepoChat(owner, name, branch?.commitSha, {
+    appendRepoChat(owner, name, thread, {
       role: 'user',
       text: q,
       scope: 'repo',
@@ -633,13 +626,13 @@ export default function StarGraph({
     setSelectedId(null);
     try {
       const offline = localFlow(q, graph.nodes);
-      if (!offline && !useLiveAi) {
+      if (!offline && !liveAi) {
         setFlowErr('No files match that. Try other words, like “start”, “config”, or a filename.');
         return;
       }
       let result = offline;
-      let mode = 'local';
-      if (useLiveAi) {
+      let mode = liveAi ? 'local' : 'demo';
+      if (liveAi) {
         try {
           // Send likely files with matching lines (or top entries/hubs for broad architectural questions)
           const { all, ranked } = rankFiles(q, graph.nodes);
@@ -675,7 +668,7 @@ export default function StarGraph({
         return;
       }
 
-      const saved = appendRepoChat(owner, name, branch?.commitSha, {
+      const saved = appendRepoChat(owner, name, thread, {
         role: 'assistant',
         text: result.intro || '',
         scope: 'repo',
@@ -687,7 +680,7 @@ export default function StarGraph({
       setFlowIdx(0);
       setSelectedId(null);
       setActiveFlowId(saved?.id || null);
-      setFlow(result);
+      setFlow({ ...result, demoPreview: mode === 'demo' });
     } finally {
       setFlowBusy(false);
     }
@@ -701,7 +694,7 @@ export default function StarGraph({
     const contentSnap = fileText;
     setErrByPath((prev) => ({ ...prev, [targetPath]: null }));
     setSideTab('chat');
-    appendRepoChat(owner, name, branch?.commitSha, {
+    appendRepoChat(owner, name, thread, {
       role: 'user',
       text: q,
       scope: 'file',
@@ -710,7 +703,7 @@ export default function StarGraph({
     setAiInput('');
     setBusyByPath((prev) => ({ ...prev, [targetPath]: true }));
     try {
-      const res = !useLiveAi
+      const res = !liveAi
         ? await demoAskAboutFile({ path: targetPath, content: contentSnap, question: q, repoPaths })
         : await askAboutFile({
             owner,
@@ -722,9 +715,10 @@ export default function StarGraph({
             repoPaths,
             history: priorHistory,
           });
-      appendRepoChat(owner, name, branch?.commitSha, {
+      appendRepoChat(owner, name, thread, {
         role: 'assistant',
         text: res.answer,
+        mode: liveAi ? 'ai' : 'demo',
         scope: 'file',
         path: targetPath,
       });
@@ -1138,6 +1132,7 @@ export default function StarGraph({
               <div className="sg-brief-meta mono">
                 <i style={{ background: colorOf(selectedNode) }} />
                 <b>{selectedNode.name}</b>
+                {demo && !liveAi && <AnswerTag message={{ role: 'assistant', mode: 'demo' }} />}
               </div>
               {aiOn && (!b || b.status === 'loading')
                 ? <div className="sg-brief-skel" aria-hidden="true"><i /><i /></div>
@@ -1267,7 +1262,7 @@ export default function StarGraph({
           <aside className="sg-tour" aria-label="Guided tour overlay">
             <div className="tour-top">
               <div className="tour-meta">
-                <span className="tour-badge mono">{tour.kind === 'flow' ? 'FLOW' : 'TOUR'} · {tourIndex + 1} / {tour.stops.length}</span>
+                <span className="tour-badge mono">{tour.demoPreview ? 'DEMO ' : ''}{tour.kind === 'flow' ? 'FLOW' : 'TOUR'} · {tourIndex + 1} / {tour.stops.length}</span>
                 {activeTourStop.role && <span className="tour-role mono">{activeTourStop.role}</span>}
                 <strong className="tour-title">{activeTourStop.title}</strong>
                 <code className="tour-path">{activeTourStop.path}</code>
@@ -1486,6 +1481,7 @@ export default function StarGraph({
             ) : (
               <>
                 <div className="sg-pane sg-trace-pane" ref={repoChatScrollRef}>
+                  {demo && !liveAi && <DemoNotice owner={owner} name={name} />}
                   {chatMessages.length > 0 && (
                     <div className="sg-chat-bar mono">
                       <span>{exchangeCount} {exchangeCount === 1 ? 'exchange' : 'exchanges'}</span>
@@ -1517,6 +1513,7 @@ export default function StarGraph({
                       <div key={m.id} className={`ask-msg ${m.role} ${isActiveTrace ? 'is-active-trace' : ''}`}>
                         <div className="ask-msg-meta mono">
                           <span className="ask-who">{m.role === 'user' ? 'You' : 'RepoScope'}</span>
+                          <AnswerTag message={m} />
                           {m.path && (
                             <button
                               type="button"
@@ -1530,7 +1527,7 @@ export default function StarGraph({
                           )}
                           {m.role === 'assistant' && m.stops?.length > 0 && (
                             <span className="ask-ctx-chip is-trace">
-                              {m.mode === 'ai' ? '✦ AI trace' : 'Trace'} · {m.stops.length}
+                              {m.stops.length}-stop trace
                             </span>
                           )}
                           {m.at && <span className="ask-msg-time">{ago(new Date(m.at).toISOString())}</span>}
@@ -1725,6 +1722,7 @@ export default function StarGraph({
 
               {sideTab === 'chat' && (
                 <>
+                  {demo && !liveAi && <DemoNotice owner={owner} name={name} />}
                   {chatMessages.length > 0 && (
                     <div className="sg-chat-bar mono">
                       <span>{exchangeCount} {exchangeCount === 1 ? 'exchange' : 'exchanges'}</span>
@@ -1754,6 +1752,7 @@ export default function StarGraph({
                       <div key={m.id} className={`ask-msg ${m.role} ${isActiveTrace ? 'is-active-trace' : ''}`}>
                         <div className="ask-msg-meta mono">
                           <span className="ask-who">{m.role === 'user' ? 'You' : 'RepoScope'}</span>
+                          <AnswerTag message={m} />
                           {m.path && (
                             <button
                               type="button"
@@ -1767,7 +1766,7 @@ export default function StarGraph({
                           )}
                           {m.role === 'assistant' && m.stops?.length > 0 && (
                             <span className="ask-ctx-chip is-trace">
-                              {m.mode === 'ai' ? '✦ AI trace' : 'Trace'} · {m.stops.length}
+                              {m.stops.length}-stop trace
                             </span>
                           )}
                         </div>

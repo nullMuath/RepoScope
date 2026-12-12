@@ -5,7 +5,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { getReadme, githubUrl, listBranches, rawUrl } from '../../services/github';
 import { saveRepo } from '../../services/db';
-import { getLocalAiStatus } from '../../services/ai';
+import { useLiveAi } from '../../hooks/useLiveAi';
 import { getCachedRepoTour, loadRepoTour } from '../../lib/repoBrief';
 import { friendly } from '../../services/errors';
 import { allFilePaths, ancestors, flatten, searchPaths } from '../../lib/tree';
@@ -62,11 +62,7 @@ export default function Explorer({ owner, name, demo = false }) {
   const [sideOpen, setSideOpen] = useState(false);
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
-  const [localAi, setLocalAi] = useState(false);
-
-  useEffect(() => {
-    getLocalAiStatus().then((s) => setLocalAi(s.configured)).catch(() => setLocalAi(false));
-  }, []);
+  const liveAi = useLiveAi();
 
   // Guided tour state: keep cached tour data separate from open/closed visibility so closing never forces a rebuild
   const [savedTour, setSavedTour] = useState(null);
@@ -95,9 +91,9 @@ export default function Explorer({ owner, name, demo = false }) {
     setTourIndex(0);
     setTourError(null);
     setAskOpen(false);
-    const cached = branch?.commitSha ? getCachedRepoTour(owner, name, branch.commitSha) : null;
+    const cached = branch?.commitSha ? getCachedRepoTour(owner, name, branch.commitSha, liveAi) : null;
     setSavedTour(cached?.stops?.length ? cached : null);
-  }, [owner, name, ref, branch?.commitSha]);
+  }, [owner, name, ref, branch?.commitSha, liveAi]);
 
   // Deep link: open folders above selected path
   useEffect(() => {
@@ -184,7 +180,7 @@ export default function Explorer({ owner, name, demo = false }) {
       setTab('graph');
       return;
     }
-    const cachedTour = getCachedRepoTour(owner, name, branch.commitSha);
+    const cachedTour = getCachedRepoTour(owner, name, branch.commitSha, liveAi);
     if (cachedTour?.stops?.length) {
       setSavedTour(cachedTour);
       setTourIndex(0);
@@ -197,7 +193,7 @@ export default function Explorer({ owner, name, demo = false }) {
     setTourError(null);
     setTab('graph');
     try {
-      const result = await loadRepoTour({ owner, name, repo, branch, tree, languages, readme, demo, localAi });
+      const result = await loadRepoTour({ owner, name, repo, branch, tree, languages, readme, live: liveAi });
       setSavedTour(result);
       setTourIndex(0);
       setTourOpen(true);
@@ -242,7 +238,7 @@ export default function Explorer({ owner, name, demo = false }) {
   if (!tree) return <FullPageSpinner />;
 
   const selectedNode = path ? tree.nodes.get(path) : null;
-  const canUseAI = Boolean(demo || user || localAi);
+  const canUseAI = Boolean(demo || liveAi);
 
   return (
     <div className="explorer">

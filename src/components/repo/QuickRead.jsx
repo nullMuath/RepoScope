@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
+import { useLiveAi } from '../../hooks/useLiveAi';
 import { getCachedRepoBrief, loadRepoBrief } from '../../lib/repoBrief';
 import { friendly } from '../../services/errors';
 
@@ -59,10 +60,11 @@ export function readmeOutline(readme) {
  */
 export function RepoBrief({ owner, name, repo, branch, tree, languages, readme, demo, onNavigate, onStartTour, tourLoading }) {
   const { user } = useAuth();
+  const live = useLiveAi();
   const canAI = Boolean(demo || user);
   const [state, setState] = useState(() => {
     if (!canAI) return { status: 'off' };
-    const cached = getCachedRepoBrief(owner, name, branch?.commitSha);
+    const cached = getCachedRepoBrief(owner, name, branch?.commitSha, live);
     return cached ? { status: 'ready', ...cached } : { status: 'loading' };
   });
   const fallback = useMemo(() => readmeLead(readme) || repo.description || 'No description yet. Open the README or the Graph to see what it does.', [repo.description, readme]);
@@ -73,21 +75,21 @@ export function RepoBrief({ owner, name, repo, branch, tree, languages, readme, 
       return undefined;
     }
     // Serve cached AI summary immediately without waiting for README or making any requests
-    const cached = getCachedRepoBrief(owner, name, branch?.commitSha);
+    const cached = getCachedRepoBrief(owner, name, branch?.commitSha, live);
     if (cached) {
       setState({ status: 'ready', ...cached });
       return undefined;
     }
     if (readme === undefined) return undefined; // wait for the README so the model sees it
-    let live = true;
+    let current = true;
     setState({ status: 'loading' });
-    loadRepoBrief({ owner, name, repo, branch, tree, languages, readme, demo })
-      .then((res) => { if (live) setState({ status: 'ready', ...res }); })
-      .catch((error) => { if (live) setState({ status: 'error', error }); });
-    return () => { live = false; };
+    loadRepoBrief({ owner, name, repo, branch, tree, languages, readme, live })
+      .then((res) => { if (current) setState({ status: 'ready', ...res }); })
+      .catch((error) => { if (current) setState({ status: 'error', error }); });
+    return () => { current = false; };
     // re-run only when the repo / commit changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canAI, owner, name, branch.commitSha, readme === undefined]);
+  }, [canAI, live, owner, name, branch.commitSha, readme === undefined]);
 
   const p = state.status === 'ready' ? state.parsed : null;
   const structured = p && !p.paragraphs;
@@ -96,8 +98,8 @@ export function RepoBrief({ owner, name, repo, branch, tree, languages, readme, 
     <section className="brief" aria-label="What is this repo">
       <div className="brief-head">
         <span className="mono ai-kicker"><b aria-hidden="true">✦</b> What is this repo?</span>
-        {state.status === 'ready' && <span className="mono muted brief-src">{state.demoPreview ? 'AI · demo preview' : `AI · ${state.cached ? 'cached' : 'fresh'} · ${branch.commitSha.slice(0, 7)}`}</span>}
-        {state.status === 'loading' && <span className="mono muted brief-src"><span className="dots">✦ AI is reading the repo</span></span>}
+        {state.status === 'ready' && <span className="mono muted brief-src">{state.demoPreview ? 'demo answer · not AI' : `AI · ${state.cached ? 'cached' : 'fresh'} · ${branch.commitSha.slice(0, 7)}`}</span>}
+        {state.status === 'loading' && <span className="mono muted brief-src"><span className="dots">✦ {live ? 'AI is reading the repo' : 'Reading the repo'}</span></span>}
       </div>
 
       <p className="brief-lead">{structured && p.summary ? p.summary : fallback}</p>

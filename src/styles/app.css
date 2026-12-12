@@ -1450,6 +1450,12 @@ html[data-code-wrap="true"] .code pre, html[data-code-wrap="true"] .code code { 
 .sg-trace-actions { display: flex; justify-content: flex-end; gap: 6px; padding-top: 2px }
 .ask-head-acts { display: flex; align-items: center; gap: 8px }
 .ask-msg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 2px }
+/* where an answer came from: demo, AI or keyword search */
+.ans-tag { font: 500 10px/1.5 var(--mono); padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--t2); white-space: nowrap }
+.ans-tag.is-demo { background: #fff; border-color: #fff; color: var(--void) }
+.ans-tag.is-ai { border-color: rgb(199 155 255 / .4); background: rgb(199 155 255 / .14); color: var(--lilac) }
+.demo-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 11px }
+.demo-notice a { color: var(--lilac) }
 .ask-msg-time { font-size: 10px; color: var(--t3); margin-left: auto }
 .ask-ctx-chip {
   border: 1px solid rgb(255 255 255 / .12);

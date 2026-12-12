@@ -29,11 +29,6 @@ export async function getLocalAiStatus(force = false) {
   return localStatusCache.value;
 }
 
-export async function isLocalAiConfigured() {
-  const status = await getLocalAiStatus();
-  return status.configured;
-}
-
 async function invokeLocalAI(body) {
   const res = await fetch('/api/ai', {
     method: 'POST',
@@ -294,13 +289,12 @@ export async function demoAskAboutFile({ path, content, question, repoPaths, sel
     let kind = 'a block of logic';
     if (/<[A-Za-z][^>]*>|return\s*\(/.test(snip)) kind = 'markup that renders part of the UI';
     else if (/fetch\(|axios|\.from\(|\.get\(|\.post\(/.test(snip)) kind = 'a call out to an API or database';
-    else if (/import|export/.test(snip)) kind = 'imports or exports that wire this file to others';
-    else if (/if|else|switch|\?.+:/.test(snip)) kind = 'conditional logic that picks between paths';
-    else if (/\.map\(|\.filter\(|\.reduce\(|for|while/.test(snip)) kind = 'a loop or transform over a list';
+    else if (/\bimport\b|\bexport\b/.test(snip)) kind = 'imports or exports that wire this file to others';
+    else if (/\bif\b|\belse\b|\bswitch\b|\?.+:/.test(snip)) kind = 'conditional logic that picks between paths';
+    else if (/\.map\(|\.filter\(|\.reduce\(|\bfor\b|\bwhile\b/.test(snip)) kind = 'a loop or transform over a list';
     const bits = [`[[${path}:${selection.start}-${selection.end}]] in \`${fileName}\` is ${kind}.`];
     if (decls.length) bits.push(`It declares ${decls.map((d) => `\`${d}\``).join(', ')}.`);
     if (calls.length) bits.push(`It calls ${calls.map((c) => `\`${c}()\``).join(', ')}.`);
-    bits.push('(Demo preview: sign in for a full AI explanation of any selection.)');
     return { answer: bits.join(' ') };
   }
   const text = content || '';
@@ -350,7 +344,7 @@ export async function demoAskAboutFile({ path, content, question, repoPaths, sel
 
   if (q.includes('bug') || q.includes('issue') || q.includes('edge') || q.includes('risk')) {
     const notes = [];
-    if (text.includes('any')) notes.push('Contains explicit `any` types — worth double-checking type safety if you refactor.');
+    if (/\bany\b/.test(text) && /\.tsx?$/.test(path)) notes.push('Contains explicit `any` types — worth double-checking type safety if you refactor.');
     if (text.includes('TODO') || text.includes('FIXME')) notes.push('Has inline `TODO`/`FIXME` comments left by maintainers.');
     if (text.includes('try {') || text.includes('catch')) notes.push('Includes `try/catch` error handling — verify silent catches don’t hide failures.');
     if (lines.length > 250) notes.push(`At ${lines.length} lines, it’s one of the denser files here — splitting helpers could help readability.`);
@@ -363,17 +357,17 @@ export async function demoAskAboutFile({ path, content, question, repoPaths, sel
 
   if (q.includes('walk') || q.includes('how') || q.includes('work')) {
     const steps = [];
-    if (uniqueImports.length) steps.push(`1. Pulls in ${linkedImports.length ? linkedImports.join(', ') : `${uniqueImports.length} dependencies`}.`);
-    if (uniqueExports.length) steps.push(`2. Defines and exposes ${uniqueExports.slice(0, 5).map((e) => `\`${e}\``).join(', ')}.`);
-    else steps.push(`2. Runs ${lines.length} lines of configuration/module code.`);
+    if (uniqueImports.length) steps.push(`Pulls in ${linkedImports.length ? linkedImports.join(', ') : `${uniqueImports.length} dependencies`}.`);
+    if (uniqueExports.length) steps.push(`Defines and exposes ${uniqueExports.slice(0, 5).map((e) => `\`${e}\``).join(', ')}.`);
+    else steps.push(`Runs ${lines.length} lines of configuration/module code.`);
     if (text.includes('useSyncExternalStore') || text.includes('useEffect') || text.includes('useState')) {
-      steps.push('3. Uses React hooks to bind state and lifecycle updates cleanly to the UI.');
+      steps.push('Uses React hooks to bind state and lifecycle updates cleanly to the UI.');
     } else if (text.includes('subscribe') || text.includes('listeners')) {
-      steps.push('3. Manages a listener set so subscribers are notified whenever state changes.');
+      steps.push('Manages a listener set so subscribers are notified whenever state changes.');
     }
     return {
       demoPreview: true,
-      answer: `**How ${fileName} works:**\n\n${steps.join('\n')}\n\n*(Demo preview — sign in for full Gemini explanations of any line or function.)*`,
+      answer: `**How ${fileName} works:**\n\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
     };
   }
 
@@ -395,6 +389,6 @@ export async function demoAskAboutFile({ path, content, question, repoPaths, sel
 
   return {
     demoPreview: true,
-    answer: `**${fileName}** ${roleDesc}.${expNote}${impNote}\n\n*(Demo preview — sign in to ask Gemini deep questions about any repo!)*`,
+    answer: `**${fileName}** ${roleDesc}.${expNote}${impNote}`,
   };
 }

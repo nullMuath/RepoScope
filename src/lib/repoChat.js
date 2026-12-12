@@ -13,6 +13,9 @@ const EMPTY = Object.freeze([]);
 const cache = new Map(); // key -> Message[]
 const listeners = new Map(); // key -> Set<() => void>
 
+/** Guests chat in their own thread, so demo answers never mix into (or feed) a signed-in AI chat. */
+export const chatThread = (commitSha, live) => (commitSha && !live ? `demo-${commitSha}` : commitSha);
+
 export function repoChatKey(owner, name, commitSha) {
   if (!owner || !name || !commitSha) return '';
   return `${String(owner).toLowerCase()}/${String(name).toLowerCase()}@${String(commitSha)}`;
