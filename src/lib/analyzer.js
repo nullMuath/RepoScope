@@ -543,16 +543,8 @@ function folderOf(path) {
   return parts[0];
 }
 
-/**
- * Analyze a repository's source files and build its dependency graph.
- * Results are cached per owner/name@commitSha.
- */
-export async function analyzeRepoGraph({ owner, name, repo, branch, tree, onProgress, signal }) {
-  const cacheKey = `${owner}/${name}@${branch.commitSha}`;
-  if (analysisCache.has(cacheKey)) return analysisCache.get(cacheKey);
-
-  const allPaths = allFilePaths(tree);
-
+/** Every path worth drawing on the graph, best candidates first (not capped). */
+export function pickGraphFiles(allPaths, sizeOf) {
   // Pick source files + project manifests across all languages, prioritizing src/ & non-test files
   let candidates = allPaths.filter((p) => {
     if (LOCKFILE_RE.test(p)) return false;
@@ -566,8 +558,8 @@ export async function analyzeRepoGraph({ owner, name, repo, branch, tree, onProg
   if (candidates.length === 0) {
     candidates = allPaths.filter((p) => {
       if (LOCKFILE_RE.test(p) || SKIP_RE.test(p) || BINARY_OR_NOISE_RE.test(p)) return false;
-      const node = tree.nodes.get(p);
-      return !node?.size || node.size < 250_000;
+      const size = sizeOf?.(p);
+      return !size || size < 250_000;
     });
   }
 
@@ -581,7 +573,18 @@ export async function analyzeRepoGraph({ owner, name, repo, branch, tree, onProg
     };
     return score(a) - score(b) || a.split('/').length - b.split('/').length || a.localeCompare(b);
   });
+  return candidates;
+}
 
+/**
+ * Analyze a repository's source files and build its dependency graph.
+ * Results are cached per owner/name@commitSha.
+ */
+export async function analyzeRepoGraph({ owner, name, repo, branch, tree, onProgress, signal }) {
+  const cacheKey = `${owner}/${name}@${branch.commitSha}`;
+  if (analysisCache.has(cacheKey)) return analysisCache.get(cacheKey);
+
+  const candidates = pickGraphFiles(allFilePaths(tree), (p) => tree.nodes.get(p)?.size);
   const truncated = candidates.length > MAX_FILES;
   const files = candidates.slice(0, MAX_FILES);
 
@@ -613,6 +616,13 @@ export async function analyzeRepoGraph({ owner, name, repo, branch, tree, onProg
 
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, files.length) }, worker));
 
+  const result = { ...buildGraph(files, contents), truncated };
+  analysisCache.set(cacheKey, result);
+  return result;
+}
+
+/** Work out nodes and import links for a set of files whose text is already loaded. */
+export function buildGraph(files, contents) {
   const idx = buildRepoIndex(files, contents);
   const edgeKeys = new Set();
   const edges = [];
@@ -724,14 +734,21 @@ export async function analyzeRepoGraph({ owner, name, repo, branch, tree, onProg
     n.depth = depthMap.has(n.id) ? depthMap.get(n.id) : 3;
   }
 
-  const result = {
+  return {
     nodes,
     edges,
     folders,
     deadCount: nodes.filter((n) => n.isDead).length,
-    truncated,
   };
-
-  analysisCache.set(cacheKey, result);
-  return result;
 }
+
+/** Path-only facts, for files that are no longer in the repo. */
+export const describePath = (path) => ({
+  id: path,
+  path,
+  name: basename(path),
+  folder: folderOf(path),
+  isTest: TEST_RE.test(path),
+  isConfig: CONFIG_RE.test(path),
+  isEntry: !TEST_RE.test(path) && ENTRY_RE.test(path),
+});

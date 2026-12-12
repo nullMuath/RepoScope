@@ -1590,6 +1590,133 @@ html[data-code-wrap="true"] .code pre, html[data-code-wrap="true"] .code code { 
 .ov-cta .btn.main { height: 54px; font-size: 18px }
 .ov-cta .btn:not(.main) { height: 34px }
 .ov-cta .btn:not(.main) { width: auto; align-self: center; padding: 0 22px }
+
+/* Graph time machine: slider under the graph, past files and links on it */
+.sg-layout { grid-template-rows: minmax(0, 1fr) auto }
+.sg-intel { grid-column: 2; grid-row: 1 / -1 }
+.hb { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 14px; min-width: 0; padding: 10px 16px 8px; border-top: 1px solid var(--line); background: var(--ink) }
+.hb.is-disabled { opacity: .45 }
+.hb-play { width: 40px; height: 40px; border-radius: 50%; border: 0; background: #fff; color: var(--void); font-size: 13px; cursor: pointer; flex: none; display: grid; place-items: center; transition: background .15s }
+.hb-play:hover:not(:disabled) { background: var(--mint) }
+.hb-play:disabled { cursor: default }
+.hb-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgb(4 3 9 / .2); border-top-color: var(--void); animation: sg-spin .8s linear infinite }
+.hb-mid { min-width: 0 }
+.hb-track { position: relative; height: 44px }
+.hb-track input { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 24px; margin: 0; -webkit-appearance: none; appearance: none; background: none; cursor: pointer; z-index: 2; touch-action: none }
+.hb-track input::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--deep), var(--sky), var(--mint)) }
+.hb-track input::-moz-range-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--deep), var(--sky), var(--mint)) }
+.hb-track input::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8.5px; border-radius: 50%; background: #fff; border: 5px solid var(--violet); box-shadow: 0 0 0 4px rgb(124 140 255 / .25) }
+.hb-track input::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 5px solid var(--violet); box-shadow: 0 0 0 4px rgb(124 140 255 / .25) }
+.hb-track input:focus-visible { outline: none }
+.hb-track input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--lilac) }
+.hb-track input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px var(--lilac) }
+/* marks line up with the thumb centre, which stops half a thumb short of each end */
+.hb-marks, .hb-arcs { position: absolute; left: 11px; right: 11px }
+.hb-marks { bottom: 0; height: 24px; pointer-events: none }
+.hb-marks i { position: absolute; width: 2px; height: 6px; translate: -1px 0; border-radius: 1px }
+.hb-marks i.feat { top: 0; background: var(--amber) }
+.hb-marks i.del { bottom: 0; background: var(--risk) }
+.hb-marks .hb-load { left: 0; top: 9.5px; height: 5px; translate: none; background: #fff; border-radius: 3px; transition: width .2s; z-index: 3 }
+.hb-arcs { bottom: 25px; height: 18px }
+.hb-arcs button { position: absolute; height: 6px; padding: 0; background: none; border: solid rgb(199 155 255 / .5); border-width: 1.5px 1.5px 0; border-radius: 5px 5px 0 0; cursor: pointer; transition: border-color .15s }
+.hb-arcs button.open { border-right-width: 0; border-top-style: dashed; border-top-right-radius: 0 }
+.hb-arcs button.on { border-color: var(--lilac) }
+.hb-arcs button:hover { border-color: #fff }
+.hb-tip { position: absolute; bottom: calc(100% + 6px); translate: -50% 0; z-index: 9; max-width: 240px; padding: 6px 10px; border: 1px solid var(--line); background: rgb(10 8 22 / .96); color: var(--t2); font-size: 11px; line-height: 1.4; pointer-events: none; overflow-wrap: anywhere }
+.hb-tip b { color: #fff; font-weight: 500 }
+.hb-label { grid-column: 2 / -1; min-height: 18px; font-size: 12px; color: var(--t2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.hb-label b { color: #fff; font-weight: 500 }
+.hb-err { color: var(--risk) }
+.hb-link { background: none; border: 0; padding: 0; color: var(--lilac); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px }
+.hb-link:hover { color: #fff }
+.hb-acts { display: flex; gap: 6px; flex: none }
+.hb-acts button { height: 30px; min-width: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: rgb(255 255 255 / .04); color: #fff; font: 400 12px var(--mono); cursor: pointer; white-space: nowrap }
+.hb-acts button:hover:not(:disabled) { border-color: #fff; background: var(--wash) }
+.hb-acts button:disabled { opacity: .35; cursor: default }
+.hb-acts .speed { width: 52px; padding: 0 }
+
+.is-history .sg-links, .sg-node.h-off { display: none }
+.is-history .sg-node.is-dim { opacity: .14 }
+.is-history .sg-entry-pulse { display: none }
+.h-enter { animation: h-in .45s ease-out }
+@keyframes h-in { from { opacity: 0 } }
+.h-mark { pointer-events: none }
+.h-ring { fill: none; stroke: none; stroke-width: 2 }
+.h-cross { display: none; fill: none; stroke: var(--risk); stroke-width: 2; stroke-linecap: round }
+.h-born .h-ring { stroke: var(--amber) }
+.h-mod .h-ring { stroke: var(--sky); stroke-width: 1.5 }
+.h-gone .h-ring { stroke: var(--risk); stroke-width: 1.5; stroke-dasharray: 3 3 }
+.h-gone .h-cross { display: block }
+.h-gone .sg-dot, .h-gone .sg-entry-core { opacity: .12 }
+.h-gone .sg-label { fill: #ffb3bd; text-decoration: line-through }
+.h-born .sg-label { fill: var(--amber) }
+
+.hp-pane { padding-top: 14px }
+.hp-commit { display: flex; flex-direction: column; gap: 6px }
+.hp-commit .sg-tags { padding: 0 }
+.hp-commit .sg-tags:empty { display: none }
+.hp-commit h3 { font-size: 17px; line-height: 1.3; color: #fff; overflow-wrap: anywhere }
+.hp-commit p { font-size: 11px; color: var(--t3) }
+.hp-commit .hp-feat { font-size: 13px; line-height: 1.4; color: var(--amber); overflow-wrap: anywhere }
+.hp-commit a { color: var(--sky) }
+.sg-tags .hp-t.feat { color: var(--amber); border-color: rgb(255 179 71 / .45) }
+.sg-tags .hp-t.br { color: var(--lilac); border-color: rgb(199 155 255 / .45); overflow-wrap: anywhere }
+.hp-metrics { grid-template-columns: repeat(4, 1fr); gap: 6px }
+.hp-metrics .sg-ov-metric { padding: 8px }
+.hp-metrics.hp-live { grid-template-columns: repeat(2, 1fr) }
+.hp-live b { font-variant-numeric: tabular-nums }
+.hp-in { animation: h-in .4s ease-out }
+.hp-metrics b { font-size: 16px }
+.hp-metrics .sg-ov-metric span { font-size: 9px; letter-spacing: .04em }
+.hp-add b { color: var(--amber) }
+.hp-del b { color: var(--risk) }
+.hp-k.del { color: var(--risk) } .hp-k.feat { color: var(--amber) } .hp-k.mod { color: var(--sky) } .hp-k.br { color: var(--lilac) }
+.hp-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--t3) }
+.hp-dot.feat { background: var(--amber) } .hp-dot.del { background: var(--risk) } .hp-dot.mod { background: var(--sky) } .hp-dot.br { background: var(--lilac) } .hp-dot.start { background: var(--mint) }
+.hp-pane .sg-rows button > .sg-row-label { opacity: 1; color: #fff }
+.hp-pane .sg-rows button:disabled { cursor: default; opacity: .6 }
+.hp-from { font-size: 10px; color: var(--t3); flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.hp-msgs { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 11px; line-height: 1.45; color: var(--t2) }
+.hp-msgs span { color: var(--t3); margin-right: 8px }
+.hp-pane .flag a { color: inherit }
+.hp-acts { display: flex; gap: 6px; flex-wrap: wrap }
+.hp-pane .sg-id { padding: 0 }
+.hp-miles { list-style: none; display: flex; flex-direction: column }
+.hp-miles button { width: 100%; display: flex; align-items: baseline; gap: 10px; padding: 8px 10px; background: none; border: 0; border-left: 2px solid transparent; color: #fff; text-align: left; cursor: pointer }
+.hp-miles button:hover { background: var(--wash) }
+.hp-miles .now button { border-left-color: var(--lilac); background: rgb(91 61 240 / .2) }
+.hp-miles .later { opacity: .5 }
+.hp-miles b { display: block; font: 500 13px/1.35 var(--sans); overflow-wrap: anywhere }
+.hp-miles small { font-size: 10.5px; color: var(--t3); overflow-wrap: anywhere }
+@media (max-width: 1100px) { .hb { grid-column: 1 } }
+@media (max-width: 760px) {
+  .hb { grid-template-columns: auto minmax(0, 1fr) }
+  .hb-acts { grid-column: 1 / -1; order: 3; justify-content: center; padding-top: 6px }
+  .hb-label { grid-column: 1 / -1; order: 2; white-space: normal }
+}
+@media (prefers-reduced-motion: reduce) { .h-enter, .hp-in { animation: none } }
+
+/* Change repo (explorer top bar) */
+.rs-box { position: relative }
+.rs-btn { height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: none; color: #fff; font-size: 12px; white-space: nowrap; cursor: pointer }
+.rs-btn:hover, .rs-btn[aria-expanded="true"] { border-color: #fff; background: var(--wash) }
+.rs-menu { position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; width: min(340px, calc(100vw - 24px)); border: 1px solid var(--line); background: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / .6) }
+.rs-menu input { width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--line); background: none; color: #fff; font-size: 13px }
+.rs-menu input:focus { outline: none; border-bottom-color: var(--lilac) }
+.rs-menu input::placeholder { color: var(--t3) }
+.rs-list { max-height: min(360px, 50vh); overflow: auto; padding: 6px 0 }
+.rs-list h3 { padding: 8px 14px 4px; font-size: 11px; font-weight: 400; color: var(--t3) }
+.rs-list button { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 14px; border: 0; background: none; color: #fff; font: 500 13.5px var(--sans); text-align: left; cursor: pointer }
+.rs-list button.act { background: rgb(91 61 240 / .3) }
+.rs-list button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.rs-list small { font-size: inherit; font-weight: 400; color: var(--t3) }
+.rs-list em { flex: none; font-size: 11px; font-style: normal; color: var(--t3) }
+.rs-status, .rs-foot { padding: 10px 14px; font-size: 13px; line-height: 1.5; color: var(--t2) }
+.rs-foot { border-top: 1px solid var(--line); font-size: 12px }
+@media (max-width: 700px) {
+  .ex-id { grid-column: 1 / -1 }
+  .ex-tabs { grid-column: 1 / -1; justify-self: center }
+}
 /* library tabs */
 .lib-tabs { display: flex; gap: 4px; margin-top: 28px; border-bottom: 1px solid var(--line) }
 .lib-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--t3); font: 600 16px var(--sans); padding: 10px 14px; margin-bottom: -1px; cursor: pointer; display: inline-flex; gap: 8px; align-items: baseline }

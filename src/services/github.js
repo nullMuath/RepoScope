@@ -233,6 +233,50 @@ export const getTree = (owner, name, treeSha, recursive, opts) => {
     api(`${repoPath(owner, name)}/git/trees/${treeSha}${recursive ? '?recursive=1' : ''}`, { cacheKey: key, ttlMs: IMMUTABLE_TTL_MS }), opts?.signal);
 };
 
+/* ---------- commit history (used by the graph timeline) ---------- */
+
+/** One page (100) of commits reachable from a SHA, newest first, plus how many pages there are. */
+export async function getCommitsPage(owner, name, sha, page = 1, { signal } = {}) {
+  const res = await api(`${repoPath(owner, name)}/commits?sha=${sha}&per_page=100&page=${page}`, { signal, raw: true });
+  const last = /[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(res.headers.get('link') || '');
+  const list = await res.json();
+  return {
+    lastPage: last ? +last[1] : null,
+    commits: list.map((c) => ({
+      sha: c.sha,
+      tree: c.commit.tree.sha,
+      parents: c.parents.map((p) => p.sha),
+      date: c.commit.committer?.date || c.commit.author?.date,
+      message: c.commit.message || '',
+      who: c.author?.login || c.commit.author?.name || 'unknown',
+    })),
+  };
+}
+
+/** The last commit that touched a path. For a deleted file that is the commit that removed it. */
+export const getLastCommitOf = (owner, name, sha, path, opts) =>
+  cached(`last:${owner}/${name}@${sha}:${path}`, async () => {
+    const [c] = await api(`${repoPath(owner, name)}/commits?sha=${sha}&path=${encodeURIComponent(path)}&per_page=1`);
+    return c ? { sha: c.sha, date: c.commit.committer?.date, title: c.commit.message.split('\n', 1)[0], who: c.author?.login || c.commit.author?.name } : null;
+  }, opts?.signal);
+
+/** Full file list of a tree as [path, blobSha] pairs. Not persisted: a timeline reads a lot of these. */
+export async function getTreeFiles(owner, name, treeSha, { signal } = {}) {
+  const t = await api(`${repoPath(owner, name)}/git/trees/${treeSha}?recursive=1`, { signal });
+  return { truncated: Boolean(t.truncated), files: t.tree.filter((e) => e.type === 'blob').map((e) => [e.path, e.sha]) };
+}
+
+/** Where a branch left `baseSha` and how many commits it has of its own (page 2 skips the heavy file diffs). */
+export async function getForkPoint(owner, name, baseSha, headSha, { signal } = {}) {
+  const c = await api(`${repoPath(owner, name)}/compare/${baseSha}...${headSha}?per_page=1&page=2`, { signal });
+  return { sha: c.merge_base_commit.sha, date: c.merge_base_commit.commit.committer?.date, ahead: c.ahead_by };
+}
+
+const historyKey = (owner, name, sha) => `hist1:${owner.toLowerCase()}/${name.toLowerCase()}@${sha}`;
+/** Finished timelines are pinned to a commit, so they never go stale. */
+export const readStoredHistory = (owner, name, sha) => readStored(historyKey(owner, name, sha))?.data || null;
+export const storeHistory = (owner, name, sha, data) => writeStored(historyKey(owner, name, sha), data);
+
 const README_CANDIDATES = ['README.md', 'readme.md', 'Readme.md', 'README.MD', 'README.mdx', 'README.txt', 'README'];
 
 /** README as text, or null if the repo has none. Fetches via raw.githubusercontent.com first (0 API quota). */
@@ -292,11 +336,15 @@ export async function getFileText(owner, name, commitSha, path, { size, isPrivat
   }, signal);
 }
 
-/** Signed-in user's own recently updated GitHub repos (requires GitHub OAuth token). */
-export const listUserRepos = (opts) => {
+/** Signed-in user's own recently updated public repos (requires GitHub OAuth token). */
+export const listUserRepos = ({ perPage = 8, signal } = {}) => {
   if (!token) return Promise.resolve([]);
-  return cached('user:repos', () => api('/user/repos?sort=updated&per_page=8&affiliation=owner,collaborator'), opts?.signal);
+  return cached(`user:repos:${perPage}`, () => api(`/user/repos?sort=updated&per_page=${perPage}&visibility=public&affiliation=owner,collaborator`), signal);
 };
+
+/** Anyone's public repos, most recently updated first. */
+export const listReposOf = (login, { signal } = {}) =>
+  cached(`repos-of:${login.toLowerCase()}`, () => api(`/users/${encodeURIComponent(login)}/repos?sort=updated&per_page=100`), signal);
 
 /** Direct raw.githubusercontent.com URL for public files (used for image previews & README assets). */
 export const rawUrl = (owner, name, ref, path) =>

@@ -11,6 +11,10 @@ import { friendly } from '../../services/errors';
 import { useLiveAi } from '../../hooks/useLiveAi';
 import { parseRef } from '../../lib/refs';
 import { appendRepoChat, chatThread, clearRepoChat, useRepoChat } from '../../lib/repoChat';
+import { useRepoHistory } from '../../hooks/useRepoHistory';
+import { createHistoryLayer, placeGhosts } from '../../lib/historyLayer';
+import HistoryBar from './HistoryBar';
+import HistoryPanel from './HistoryPanel';
 import { Spinner } from '../ui/Spinner';
 import { AnswerTag, DemoNotice } from './AnswerTag';
 import EmptyState from '../ui/EmptyState';
@@ -146,6 +150,28 @@ function nodeRoleLabel(node) {
 }
 
 const nodeRadius = (n) => 6 + Math.sqrt(n.fanIn || 0) * 3.8 + (n.isEntry ? 3 : 0);
+
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Curved link between the edges of two nodes. */
+function linkPath(d) {
+  const dx = d.target.x - d.source.x;
+  const dy = d.target.y - d.source.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const rSrc = nodeRadius(d.source) + 3;
+  const rTgt = nodeRadius(d.target) + 8;
+  if (dist <= rSrc + rTgt) return `M${d.source.x},${d.source.y}L${d.target.x},${d.target.y}`;
+  const x1 = d.source.x + ux * rSrc;
+  const y1 = d.source.y + uy * rSrc;
+  const x2 = d.target.x - ux * rTgt;
+  const y2 = d.target.y - uy * rTgt;
+  const curve = Math.min(24, dist * 0.12);
+  const cx = (x1 + x2) / 2 - uy * curve;
+  const cy = (y1 + y2) / 2 + ux * curve;
+  return `M${x1},${y1} Q${cx},${cy} ${x2},${y2}`;
+}
 
 /** Render AI text with inline `code`, **bold**, *italic*, and clickable [[file/path]] chips. */
 function RichInline({ text, onPickPath }) {
@@ -343,6 +369,13 @@ export default function StarGraph({
     return { nodes, edges };
   }, [graph, hideTests, hideConfig]);
 
+  // Time machine: scrub the commit history on this same graph
+  const hist = useRepoHistory({ owner, name, repo, branch, tree, graph, hideTests, hideConfig });
+  const histLayerRef = useRef(null);
+  const histOnRef = useRef(false);
+  const histFitted = useRef(false);
+  histOnRef.current = hist.on;
+
   const langCounts = useMemo(() => {
     const counts = new Map();
     (visible.nodes || []).forEach((n) => {
@@ -380,8 +413,8 @@ export default function StarGraph({
   const prevTourRef = useRef(tour);
 
   const selectedNode = useMemo(
-    () => (selectedId ? graph?.nodes.find((n) => n.id === selectedId) : null),
-    [graph, selectedId],
+    () => (selectedId && !hist.on ? graph?.nodes.find((n) => n.id === selectedId) : null),
+    [graph, selectedId, hist.on],
   );
 
   const aiBusy = selectedNode ? Boolean(busyByPath[selectedNode.path]) : false;
@@ -480,7 +513,7 @@ export default function StarGraph({
   const flyToNode = useCallback((id, scale = 1.32) => {
     const svgEl = svgRef.current;
     const zoom = zoomRef.current;
-    if (!svgEl || !zoom) return;
+    if (!svgEl || !zoom || histOnRef.current) return;
     const target = simNodesRef.current.find((n) => n.id === id);
     if (!target || target.x == null || target.y == null) return;
     const { width, height } = svgEl.getBoundingClientRect();
@@ -874,37 +907,21 @@ export default function StarGraph({
     for (let i = 0; i < (dense ? 200 : 140); i += 1) sim.tick();
 
     const updatePositions = () => {
-      link.attr('d', (d) => {
-        const dx = d.target.x - d.source.x;
-        const dy = d.target.y - d.source.y;
-        const dist = Math.hypot(dx, dy) || 1;
-        const ux = dx / dist;
-        const uy = dy / dist;
-        const rSrc = nodeRadius(d.source) + 3;
-        const rTgt = nodeRadius(d.target) + 8;
-        if (dist <= rSrc + rTgt) return `M${d.source.x},${d.source.y}L${d.target.x},${d.target.y}`;
-        const x1 = d.source.x + ux * rSrc;
-        const y1 = d.source.y + uy * rSrc;
-        const x2 = d.target.x - ux * rTgt;
-        const y2 = d.target.y - uy * rTgt;
-        const curve = Math.min(24, dist * 0.12);
-        const cx = (x1 + x2) / 2 - uy * curve;
-        const cy = (y1 + y2) / 2 + ux * curve;
-        return `M${x1},${y1} Q${cx},${cy} ${x2},${y2}`;
-      });
+      link.attr('d', linkPath);
       nodeG.attr('transform', (d) => `translate(${d.x},${d.y})`);
       flowDrawRef.current?.();
+      histLayerRef.current?.redraw();
     };
     updatePositions();
 
     const drag = d3.drag()
       .on('start', (event, d) => {
-        if (!event.active && !paused) sim.alphaTarget(0.25).restart();
+        if (!event.active && !paused && !histOnRef.current) sim.alphaTarget(0.25).restart();
         d.fx = d.x; d.fy = d.y;
       })
       .on('drag', (event, d) => {
         d.fx = event.x; d.fy = event.y;
-        if (paused) { d.x = event.x; d.y = event.y; updatePositions(); }
+        if (paused || histOnRef.current) { d.x = event.x; d.y = event.y; updatePositions(); }
       })
       .on('end', (event, d) => {
         if (!event.active) sim.alphaTarget(0);
@@ -959,6 +976,31 @@ export default function StarGraph({
     else if (liveMotion) sim.alpha(0.3).restart();
   }, [spread, linkLen, paused, liveMotion, status]);
 
+  // Past versions: deleted files + old links are drawn on top, today's nodes keep their places
+  useEffect(() => {
+    if (status !== 'ready' || !hist.on || !svgRef.current) return undefined;
+    simRef.current?.stop();
+    const heads = simNodesRef.current;
+    const lifeOf = (p) => hist.model.life.get(p);
+    const ghosts = hist.ghosts.map((g) => ({ ...g }));
+    placeGhosts(ghosts, heads, lifeOf);
+    simNodesRef.current = [...heads, ...ghosts];
+    histLayerRef.current = createHistoryLayer(svgRef.current, { heads, ghosts, radius: nodeRadius, colorOf, linkPath, onSelect: setSelectedId, onHover: setHovered });
+    if (!histFitted.current && ghosts.length) { histFitted.current = true; fitView(); }
+    return () => {
+      histLayerRef.current?.destroy();
+      histLayerRef.current = null;
+      simNodesRef.current = heads;
+      setHovered(null);
+      setSelectedId((id) => (id && !heads.some((n) => n.id === id) ? null : id));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, visible, hist.on, hist.ghosts]);
+
+  useEffect(() => {
+    if (hist.view) histLayerRef.current?.update(hist.view);
+  }, [hist.view, hist.ghosts, visible, status]);
+
   // Ordered path for an "Ask the repo" flow: numbered badges + arrows from stop to stop
   useEffect(() => {
     const svgEl = svgRef.current;
@@ -1004,7 +1046,8 @@ export default function StarGraph({
     const dense = visible.edges.length >= 60;
 
     const effectiveFocusId = focusId || hovered?.id || null;
-    const focusNode = effectiveFocusId ? visible.nodes.find((n) => n.id === effectiveFocusId) : null;
+    const focusNode = !effectiveFocusId ? null
+      : hist.view ? hist.view.nodes.get(effectiveFocusId) : visible.nodes.find((n) => n.id === effectiveFocusId);
     const neighborSet = new Set();
     if (focusNode) {
       neighborSet.add(focusNode.id);
@@ -1050,7 +1093,7 @@ export default function StarGraph({
         const t = typeof d.target === 'object' ? d.target.id : d.target;
         return s !== focusNode.id && t !== focusNode.id;
       });
-  }, [colorOf, showLabels, focusId, hovered, graveyard, filterText, activeType, visible, status, flow]);
+  }, [colorOf, showLabels, focusId, hovered, graveyard, filterText, activeType, visible, status, flow, hist.view, hist.ghosts]);
 
   // Clear selection & zoom back out whenever a Guided Tour or Flow ends
   useEffect(() => {
@@ -1114,12 +1157,12 @@ export default function StarGraph({
         {/* Top-left node/link counter pill */}
         <div className="sg-pill mono">
           <i className="sg-live-dot" />
-          <span>{visible.nodes.length} nodes · {visible.edges.length} links</span>
+          <span>{count(hist.view ? hist.view.alive.size : visible.nodes.length, 'node')} · {count(hist.view ? hist.view.edges.length : visible.edges.length, 'link')}</span>
           {hovered && <span className="sg-pill-sep">· {hovered.path}</span>}
         </div>
 
         {/* AI summary strip: the clicked file's summary (hot files are already loaded, niche ones load on click) */}
-        {!tour && aiOn && !selectedNode && (
+        {!tour && aiOn && !selectedNode && !hist.on && (
           <div className="sg-brief-bar sg-brief-hint mono">
             ✦ Click a star to see what it does
           </div>
@@ -1146,7 +1189,7 @@ export default function StarGraph({
 
         {/* Top-right floating actions: Guided Tour + ⚙ Settings icon button */}
         <div className="sg-top-right">
-          {canUseAI && !tour && (
+          {canUseAI && !tour && !hist.on && (
             <button className="btn sm ai-btn sg-pill-btn" onClick={onStartTour} disabled={tourLoading}>
               {tourLoading ? 'Building tour…' : '▸ Guided Tour'}
             </button>
@@ -1300,7 +1343,7 @@ export default function StarGraph({
         )}
 
         {/* Ask the repo: type a question, get the files in order */}
-        {!tour && (
+        {!tour && !hist.on && (
           <form className="sg-ask-repo" onSubmit={(e) => { e.preventDefault(); askFlow(flowQ); }}>
             {!flowBusy && !flowQ && (
               <div className="sg-ask-ex">
@@ -1328,7 +1371,13 @@ export default function StarGraph({
 
         {/* Bottom-left legend pill */}
         <div className="sg-legend-pill mono">
-          {colorBy === 'language'
+          {hist.on ? (
+            <>
+              <span><i style={{ background: 'var(--amber)' }} />just added</span>
+              <span><i style={{ background: 'var(--sky)' }} />changed</span>
+              <span><i style={{ background: 'var(--risk)' }} />deleted</span>
+            </>
+          ) : colorBy === 'language'
             ? langCounts.slice(0, 6).map(([l]) => (
                 <button
                   key={l}
@@ -1352,7 +1401,7 @@ export default function StarGraph({
                   <span><i style={{ background: '#818cf8' }} />0</span>
                 </>
               )}
-          {entryNodes.length > 0 && (
+          {entryNodes.length > 0 && !hist.on && (
             <span className="sg-leg-entry" title="Brighter glowing nodes mark entry points where the app starts">
               <i className="sg-entry-dot" />Entry
             </span>
@@ -1367,8 +1416,13 @@ export default function StarGraph({
         </div>
       </div>
 
+      <HistoryBar hist={hist} disabled={Boolean(tour)} onMove={() => setSelectedId(null)} />
+
       {/* Right-side Graph Overview & File Inspector Panel */}
       <aside className="sg-intel" aria-label="Graph inspector">
+        {hist.on ? (
+          <HistoryPanel hist={hist} owner={owner} name={name} selectedId={selectedId} onSelect={setSelectedId} onOpenFile={onOpenFile} />
+        ) : (<>
         <div className="sg-ctrl-head mono">
           {selectedNode ? (
             <span className="sg-head-role">
@@ -1830,6 +1884,7 @@ export default function StarGraph({
             )}
           </div>
         )}
+        </>)}
       </aside>
     </section>
   );
