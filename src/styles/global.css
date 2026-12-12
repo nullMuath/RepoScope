@@ -1,6 +1,7 @@
 /* Base styles shared by every page. Page-specific styles live in landing.css / app.css / legal.css. */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0 }
-html { scroll-behavior: smooth }
+/* stable gutter: the top bar must not shift between pages with and without a scrollbar */
+html { scroll-behavior: smooth; scrollbar-gutter: stable }
 body { background: var(--void); color: #fff; font: 500 16px/1.5 var(--sans); overflow-x: hidden; -webkit-font-smoothing: antialiased }
 /* film grain over everything */
 body::before { content: ""; position: fixed; inset: 0; z-index: 100; pointer-events: none; background: var(--noise); opacity: .1 }

@@ -519,9 +519,8 @@ li.run .scan-dot, .scan-ai.run .scan-dot { border-color: #fff; border-top-color:
 .pf-btn-delete:hover:not(:disabled) { background: var(--risk); color: var(--void); border-color: var(--risk) }
 
 /* ---------- auth ---------- */
-.auth-page { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 72px 18px 48px; position: relative; overflow: hidden }
+.auth-page { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: calc(var(--header-h) + 36px) 18px 48px; position: relative; overflow: hidden }
 .aurora-lite { position: absolute; inset: auto -20% -60% -20%; height: 90%; background: radial-gradient(ellipse at 50% 100%, rgb(127 180 255 / .35), rgb(67 38 201 / .35) 35%, transparent 65%); filter: blur(30px); pointer-events: none }
-.auth-logo { position: absolute; top: 18px; left: 20px }
 .auth-card { position: relative; width: min(100%, 500px); padding: 44px 32px 30px; border: 1px solid var(--line); background: linear-gradient(160deg, rgb(91 61 240 / .45), rgb(13 11 26 / .94) 68%); display: flex; flex-direction: column; gap: 18px; rotate: -.6deg }
 .auth-card h1 { font: 800 clamp(40px, 6.5vw, 62px)/.9 var(--sans); letter-spacing: -.055em }
 .auth-card .fine { color: var(--t3) }
@@ -1153,10 +1152,18 @@ html[data-code-wrap="true"] .code pre, html[data-code-wrap="true"] .code code { 
   .md-body { padding: 18px 16px 28px }
 }
 
-/* GitHub mark, centred in the header (same spot as on the landing page) */
+/* GitHub mark, centred in the header */
 .app-header .gh-link { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; color: var(--t2); transition: color .15s }
 .app-header .gh-link:hover { color: #fff }
-@media (max-width: 760px) { .app-header .gh-link { display: none } }
+@media (max-width: 900px) { .app-header .gh-link { display: none } }
+/* phones: the mark alone stands in for the logo, so all four links fit */
+@media (max-width: 520px) {
+  .app-header .logo span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0) }
+  .app-header, .app-header nav { gap: 9px }
+  .app-header .acts .btn { padding: 0 10px; font-size: 13px }
+}
+
+@media (max-width: 350px) { .app-header, .app-header nav { gap: 8px } }
 
 /* Overview hero: stat strip + GitHub icon (replaces the pill row and GitHub button) */
 .ov-gh { margin-left: auto; margin-right: 56px; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); color: var(--t2); background: rgb(255 255 255 / .04); transition: color .2s, border-color .2s, background .2s, transform .2s }

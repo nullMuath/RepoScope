@@ -1,39 +1,14 @@
-import { NavLink, Link, Outlet, useLocation } from 'react-router-dom';
-import { useAuth } from '../../hooks/useAuth';
-import RepoLink from './RepoLink';
-import UserMenu from './UserMenu';
+import { Outlet, useLocation } from 'react-router-dom';
 import SiteFooter from './SiteFooter';
 
-/** Header + page + footer for every page except the landing and login. */
+/** Page + footer for every page except the landing and login. The header lives in App. */
 export default function AppShell() {
-  const { user } = useAuth();
   const { pathname } = useLocation();
   // the explorer is a full-height tool: no giant footer under it
   const tool = pathname.startsWith('/repo/') || pathname === '/demo';
 
   return (
     <div className={`shell ${tool ? 'shell-tool' : ''}`}>
-      <header className="app-header">
-        <Link className="logo" to={user ? '/dashboard' : '/'}><i />RepoScope</Link>
-        <RepoLink />
-        <nav>
-          {user ? (
-            <>
-              <NavLink to="/dashboard">Home</NavLink>
-              <NavLink to="/compare">Compare</NavLink>
-              <NavLink to="/library">Library</NavLink>
-            </>
-          ) : (
-            <>
-              <NavLink to="/">Home</NavLink>
-              <NavLink to="/explore">Explore</NavLink>
-              <NavLink to="/compare">Compare</NavLink>
-              <NavLink to="/demo">Demo</NavLink>
-            </>
-          )}
-        </nav>
-        <div className="acts"><UserMenu /></div>
-      </header>
       <main id="top" className="shell-main">
         <Outlet />
       </main>

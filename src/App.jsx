@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import AppShell from './components/layout/AppShell';
 import { FullPageSpinner } from './components/ui/Spinner';
+import SiteHeader from './components/layout/SiteHeader';
 import ScrollToTop from './components/layout/ScrollToTop';
 import { useAuth } from './hooks/useAuth';
 
@@ -21,15 +22,7 @@ const Privacy = lazy(() => import('./pages/Privacy'));
 const Terms = lazy(() => import('./pages/Terms'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
-/** Signed-in users skip the marketing landing page and go straight to their Home hub. */
-function HomeRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return <FullPageSpinner />;
-  if (user) return <Navigate to="/dashboard" replace />;
-  return <Landing />;
-}
-
-/** Signed-in users on /explore are redirected to the unified Home hub (/dashboard), keeping query params. */
+/** Signed in, Explore lives at /dashboard with your own repos on top. Keeps query params. */
 function ExploreRoute() {
   const { user, loading } = useAuth();
   const { search } = useLocation();
@@ -40,34 +33,37 @@ function ExploreRoute() {
 
 export default function App() {
   return (
-    <Suspense fallback={<FullPageSpinner />}>
-      <ScrollToTop />
-      <Routes>
-        {/* public */}
-        <Route path="/" element={<HomeRoute />} />
-        <Route path="/welcome" element={<Landing />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/auth/callback" element={<AuthCallback />} />
+    <>
+      <SiteHeader />
+      <Suspense fallback={<FullPageSpinner />}>
+        <ScrollToTop />
+        <Routes>
+          {/* public */}
+          <Route path="/" element={<Landing />} />
+          <Route path="/welcome" element={<Navigate to="/" replace />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/auth/callback" element={<AuthCallback />} />
 
-        <Route element={<AppShell />}>
-          <Route path="/explore" element={<ExploreRoute />} />
-          <Route path="/compare/*" element={<Compare />} />
-          <Route path="/demo" element={<Demo />} />
-          <Route path="/privacy" element={<Privacy />} />
-          <Route path="/terms" element={<Terms />} />
+          <Route element={<AppShell />}>
+            <Route path="/explore" element={<ExploreRoute />} />
+            <Route path="/compare/*" element={<Compare />} />
+            <Route path="/demo" element={<Demo />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/terms" element={<Terms />} />
 
-          {/* signed in only */}
-          <Route element={<ProtectedRoute />}>
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/library" element={<Library />} />
-            <Route path="/profile" element={<Profile />} />
-            <Route path="/repo/:owner/:name" element={<RepoExplorer />} />
+            {/* signed in only */}
+            <Route element={<ProtectedRoute />}>
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/library" element={<Library />} />
+              <Route path="/profile" element={<Profile />} />
+              <Route path="/repo/:owner/:name" element={<RepoExplorer />} />
+            </Route>
+
+            <Route path="/home" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFound />} />
           </Route>
-
-          <Route path="/home" element={<Navigate to="/" replace />} />
-          <Route path="*" element={<NotFound />} />
-        </Route>
-      </Routes>
-    </Suspense>
+        </Routes>
+      </Suspense>
+    </>
   );
 }

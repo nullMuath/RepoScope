@@ -130,7 +130,6 @@ export default function Login() {
   return (
     <div className="auth-page">
       <div className="aurora-lite" aria-hidden="true" />
-      <Link className="logo auth-logo" to="/"><i />RepoScope</Link>
       <div className="auth-card grain">
         <span className="stamp">{stamp}</span>
         <h1>{heading}<span className="out">.</span></h1>

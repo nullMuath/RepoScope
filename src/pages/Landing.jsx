@@ -1,9 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { mountLanding } from '../components/landing/mountLanding';
 import SiteFooter from '../components/layout/SiteFooter';
 import RepoLink from '../components/layout/RepoLink';
-import UserMenu from '../components/layout/UserMenu';
 import { useAuth } from '../hooks/useAuth';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import '../styles/landing.css';
@@ -20,21 +19,6 @@ export default function Landing() {
 
   return (
     <div className="landing" ref={root}>
-      <header>
-        <Link className="logo" to="/"><i />RepoScope</Link>
-        <RepoLink />
-        <nav>
-          <NavLink to="/explore">Explore</NavLink>
-          <NavLink to="/compare">Compare</NavLink>
-          <NavLink to="/demo">Demo</NavLink>
-          <a href="#features">Features</a>
-        </nav>
-        <div className="acts">
-          {user && <Link className="btn" to="/dashboard">Workspace</Link>}
-          <UserMenu />
-        </div>
-      </header>
-
       <main id="top">
         <section className="hero">
           <div className="aurora" aria-hidden="true" />
@@ -184,7 +168,9 @@ export default function Landing() {
           <h2>Point it at your repo.</h2>
           <p className="lead">Sign in with GitHub, pick a repo, drag the slider. Find out what you built.</p>
           <div className="hero-cta">
-            <Link className="btn main" to="/login">Sign in with GitHub</Link>
+            {user
+              ? <Link className="btn main" to="/dashboard">Open your workspace</Link>
+              : <Link className="btn main" to="/login">Sign in with GitHub</Link>}
             <Link className="btn" to="/demo">See the demo</Link>
           </div>
         </section>

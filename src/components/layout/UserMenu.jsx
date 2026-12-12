@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 
-/** Avatar button with Workspace / Library / Profile / Sign out. Shows "Sign in" when signed out. */
+/** Avatar button with Library / Profile / Sign out. Shows "Sign in" when signed out. */
 export default function UserMenu() {
   const { user, avatarUrl, displayName, githubLogin, email, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+
+  useEffect(() => { setOpen(false); }, [pathname]); // the bar stays mounted between pages
 
   useEffect(() => {
     if (!open) return;
@@ -18,7 +21,8 @@ export default function UserMenu() {
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', esc); };
   }, [open]);
 
-  if (!user) return <Link className="btn" to="/login">Sign in</Link>;
+  // already on /login: keep ?next= so signing in still lands where they were headed
+  if (!user) return <Link className="btn" to={pathname === '/login' ? pathname + search : '/login'}>Sign in</Link>;
 
   const sub = githubLogin ? `@${githubLogin}` : email || '';
 
@@ -34,7 +38,6 @@ export default function UserMenu() {
             <p className="umenu-name">{displayName}</p>
             {sub && <p className="mono muted">{sub}</p>}
           </div>
-          <Link role="menuitem" to="/dashboard" onClick={() => setOpen(false)}>Home</Link>
           <Link role="menuitem" to="/library" onClick={() => setOpen(false)}>Library</Link>
           <Link role="menuitem" to="/profile" onClick={() => setOpen(false)}>Profile &amp; Settings</Link>
           <button role="menuitem" className="umenu-signout" onClick={async () => { setOpen(false); await signOut(); navigate('/'); }}>
