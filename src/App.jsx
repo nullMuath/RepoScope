@@ -23,6 +23,16 @@ const Privacy = lazy(() => import('./pages/Privacy'));
 const Terms = lazy(() => import('./pages/Terms'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
+/** If Supabase ever falls back to the site root with ?code=, finish sign-in instead of staying on Landing. */
+function HomeRoute() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  if (params.has('code') || params.has('error') || params.has('error_description')) {
+    return <AuthCallback />;
+  }
+  return <Landing />;
+}
+
 /** Signed in, Explore lives at /dashboard with your own repos on top. Keeps query params. */
 function ExploreRoute() {
   const { user, loading } = useAuth();
@@ -42,7 +52,7 @@ export default function App() {
           <ScrollToTop />
           <Routes>
             {/* public */}
-            <Route path="/" element={<Landing />} />
+            <Route path="/" element={<HomeRoute />} />
             <Route path="/welcome" element={<Navigate to="/" replace />} />
             <Route path="/login" element={<Login />} />
             <Route path="/auth/callback" element={<AuthCallback />} />
