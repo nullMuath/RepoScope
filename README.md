@@ -67,6 +67,19 @@ RepoScope turns any public GitHub repository into an interactive workspace. Past
 3. **Trace & ask** — click a node on the graph, scrub the history slider back through past commits, or ask AI how a file or feature works.
 4. **Compare & save** — stack two repos side by side in **Compare**, and sign in to save favorites to your **Library**.
 
+<p align="center"><img src="assets/divider.svg" alt="" /></p>
+
+## Run it
+
+Open the project folder in a terminal and run:
+
+```
+npm install
+npm run dev
+```
+
+For sign-in and AI, copy `.env.example` to `.env` and add your own keys.
+
 ---
 
 ## License
