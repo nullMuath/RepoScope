@@ -10,7 +10,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { MAX_BODY_CHARS, prepare, run } from './core.js';
 
 const MODEL = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite';
-const DAILY_LIMIT = Number(Deno.env.get('AI_DAILY_LIMIT') ?? 20);
+const DAILY_LIMIT = Number(Deno.env.get('AI_DAILY_LIMIT') ?? 50);
 const MINUTE_LIMIT = Number(Deno.env.get('AI_MINUTE_LIMIT') ?? 8);
 const ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const RESTING = 'The AI is resting. Try again in a bit.';

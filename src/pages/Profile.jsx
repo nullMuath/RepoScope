@@ -26,7 +26,7 @@ const TABS = [
   { id: 'data', label: 'Data & Danger', note: 'export or delete' },
 ];
 
-const DAILY_AI_LIMIT = 20;
+const DAILY_AI_LIMIT = 50;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GH_USER_RE = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
 
